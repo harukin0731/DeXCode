@@ -56,6 +56,12 @@ class ConnectionChrome(
             WindowInsetsCompat.CONSUMED
         }
         root.background = BackdropFadeDrawable(image, connection.backdropDim, tint, surface.background, activity.dp(headerDp + fadeDp))
+        applyWindow()
+        ViewCompat.requestApplyInsets(root)
+    }
+
+    /** Window-wide colors (status and caption bars); a tab re-applies them whenever it is shown. */
+    fun applyWindow() {
         val light = !hasImage && !surface.dark
         WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
             isAppearanceLightStatusBars = light
@@ -66,7 +72,6 @@ class ConnectionChrome(
             activity.window.insetsController?.setSystemBarsAppearance(WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND or
                 if (light) WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS else 0, mask)
         }
-        ViewCompat.requestApplyInsets(root)
     }
 
     fun setTaskDescription(label: String) {

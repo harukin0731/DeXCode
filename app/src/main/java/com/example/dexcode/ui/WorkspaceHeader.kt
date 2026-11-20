@@ -51,6 +51,8 @@ class WorkspaceHeader(
     private val onOpenTunnelInBrowser: (() -> Unit)? = null,
     private val onProjectFiles: (() -> Unit)? = null,
     private val onServerManagement: (() -> Unit)? = null,
+    // The tab this header belongs to: its lifecycle, runtime window id and connection.
+    private val tab: com.example.dexcode.tabs.WorkspaceTab,
     private val editor: () -> WebView,
 ) : DefaultLifecycleObserver {
     private lateinit var mobileControls: MobileEditorControls
@@ -73,12 +75,13 @@ class WorkspaceHeader(
     private var loadedBackdrop = ""
     private var paintedDim = -1
     private val connectionStore = ConnectionStore(activity)
-    private val connectionId = activity.intent.getStringExtra(com.example.dexcode.CodeActivity.EXTRA_CONNECTION_ID)
+    private val connectionId: String? = tab.connectionId
     private var connection: Connection? = connectionId?.let(connectionStore::get)
     private val iconImages = mutableMapOf<String, android.graphics.Bitmap?>()
     private var taskSignature = ""
     private val backdropDim get() = connection?.backdropDim ?: HeaderBackdrop.DEFAULT_DIM
-    private val backdropPicker = activity.registerForActivityResult(
+    // Registered on the activity registry: a tab can be created after its window started.
+    private val backdropPicker = activity.activityResultRegistry.register("header-backdrop-${tab.tabId}",
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
     ) { uri -> if (uri != null) importBackdrop(uri) }
     /** Shared tokens (AppSurface) so the header, menus and launcher use one palette. */
@@ -86,7 +89,9 @@ class WorkspaceHeader(
     private val ink get() = palette.ink
     private val surface get() = palette.chrome
     private val accent get() = palette.accent
-    private val tabs = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val strip = com.example.dexcode.ui.TabStrip(activity as com.example.dexcode.tabs.WorkspaceHostActivity)
+    private val tabs get() = strip.view
+    private val ownId get() = tab.tabId
     /** "● Connected | ⇄ 2" chip; a dot only in narrow windows. Opens the status panel. */
     private val status = TextView(activity).apply {
         textSize = 12f
@@ -173,7 +178,7 @@ class WorkspaceHeader(
         workspaces.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
         chooser = iconButton(HeaderIcon.WORKSPACES, activity.getString(R.string.header_all_workspaces)) { showWorkspaces() }
         workspaces.addView(chooser, LinearLayout.LayoutParams(activity.dp(28), activity.dp(36)))
-        add = iconButton(HeaderIcon.ADD, activity.getString(R.string.new_window)) { newWindow() }
+        add = iconButton(HeaderIcon.ADD, activity.getString(R.string.tab_add)) { showAddMenu() }
         workspaces.addView(add, LinearLayout.LayoutParams(activity.dp(32), activity.dp(36)))
         val navigation = cluster()
         for (icon in listOf(HeaderIcon.BACK, HeaderIcon.FORWARD)) navigation.addView(mirroredButton(icon), LinearLayout.LayoutParams(activity.dp(36), activity.dp(36)))
@@ -241,7 +246,7 @@ class WorkspaceHeader(
         root.viewTreeObserver.addOnWindowFocusChangeListener { focused ->
             if (focused || openPopups == 0) row.animate().alpha(if (focused) 1f else .6f).setDuration(120).start()
         }
-        activity.lifecycle.addObserver(this)
+        tab.lifecycle.addObserver(this)
         refresh()
     }
 
@@ -434,6 +439,7 @@ class WorkspaceHeader(
     /** Recents (and DeX, where it uses it) show the workspace with its connection icon. */
     private fun updateTaskDescription() {
         val owner = connection ?: return
+        if (!tab.isSelectedTab) return
         val signature = ConnectionAppearance.signature(owner) + "|" + currentWorkspaceTitle
         if (signature == taskSignature) return
         taskSignature = signature
@@ -441,6 +447,15 @@ class WorkspaceHeader(
         // The Builder only accepts icon resources; the bitmap constructor is the one way to pass a drawn icon.
         @Suppress("DEPRECATION")
         activity.setTaskDescription(android.app.ActivityManager.TaskDescription(currentWorkspaceTitle, icon))
+    }
+
+    /** Called when this header's tab becomes the visible one: re-take the window's caption and task label. */
+    fun onShown() {
+        taskSignature = ""
+        strip.invalidate()
+        applyPalette()
+        root.requestApplyInsets()
+        refresh()
     }
 
     private fun dimLabel(level: Int) = activity.getString(HeaderBackdrop.dimLabel(level))
@@ -496,7 +511,7 @@ class WorkspaceHeader(
         search.background = RippleDrawable(ColorStateList.valueOf(0x337faaff),
             pill(palette.card, palette.line), null)
         status.background = RippleDrawable(ColorStateList.valueOf(0x337faaff), pill(Color.TRANSPARENT), null)
-        if (Build.VERSION.SDK_INT >= 35) {
+        if (Build.VERSION.SDK_INT >= 35 && tab.isSelectedTab) {
             val mask = WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND or WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
             val appearance = WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND or
                 if (dark) 0 else (WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
@@ -506,23 +521,53 @@ class WorkspaceHeader(
     }
 
     private fun newWindow() {
-        val id = activity.intent.getStringExtra(com.example.dexcode.CodeActivity.EXTRA_CONNECTION_ID) ?: return connections()
-        activity.startActivity(Intent(activity, activity.javaClass)
-            .putExtra(com.example.dexcode.CodeActivity.EXTRA_CONNECTION_ID, id)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT))
+        val id = connectionId ?: return connections()
+        activity.startActivity(com.example.dexcode.tabs.TabSpec(tab.spec.kind, id).windowIntent(activity))
+    }
+
+    /** "+": a tab in this window (this connection's editor, terminal or files, or another connection), or a new window. */
+    private fun showAddMenu() {
+        fun addTab(kind: com.example.dexcode.tabs.TabKind, id: String) = tab.host.addTab(com.example.dexcode.tabs.TabSpec(kind, id))
+        fun editorKind(target: Connection) = if (target.kind == com.example.dexcode.data.Kind.SSH) com.example.dexcode.tabs.TabKind.SSH_EDITOR else com.example.dexcode.tabs.TabKind.WEB_EDITOR
+        val own = connection
+        val here = buildList {
+            if (own != null) {
+                add(WorkspaceMenu.Action(activity.getString(R.string.tab_add_editor), HeaderIcon.WINDOW, own.name) { addTab(editorKind(own), own.id) })
+                if (own.kind == com.example.dexcode.data.Kind.SSH) {
+                    add(WorkspaceMenu.Action(activity.getString(R.string.tab_terminal), HeaderIcon.TERMINAL, own.name) { addTab(com.example.dexcode.tabs.TabKind.TERMINAL, own.id) })
+                    add(WorkspaceMenu.Action(activity.getString(R.string.tab_files), HeaderIcon.FOLDER, own.name) { addTab(com.example.dexcode.tabs.TabKind.FILES, own.id) })
+                }
+            }
+        }
+        val others = connectionStore.getAll().filter { it.id != own?.id }.sortedByDescending { it.lastUsedAt }.map { target ->
+            WorkspaceMenu.Action(target.name, HeaderIcon.CONNECTIONS, ConnectionAppearance.folderLabel(target)) { addTab(editorKind(target), target.id) }
+        }
+        openPopups++
+        WorkspaceMenu(activity, dark).show(add, root.width, root.height - root.paddingTop - root.paddingBottom - toolbar.height,
+            activity.getString(R.string.tab_add), own?.name.orEmpty(),
+            listOf(WorkspaceMenu.Action(activity.getString(R.string.new_window), HeaderIcon.ADD) { newWindow() },
+                WorkspaceMenu.Action(activity.getString(R.string.connections), HeaderIcon.CONNECTIONS) { connections() }),
+            listOfNotNull(
+                here.takeIf { it.isNotEmpty() }?.let { WorkspaceMenu.Section(activity.getString(R.string.tab_add_this_connection), it) },
+                others.takeIf { it.isNotEmpty() }?.let { WorkspaceMenu.Section(activity.getString(R.string.tab_add_other_connection), it) },
+            )) { openPopups = (openPopups - 1).coerceAtLeast(0) }
     }
 
     private fun showWorkspaces() {
-        val windows=RuntimeState.store.snapshotWindows().filter {it.type=="SSH workspace" || it.type=="Web editor"}
-        val ownId=RuntimeTracker.id(activity)
+        val windows=RuntimeState.store.snapshotWindows().filter {it.type in com.example.dexcode.tabs.TabKind.windowTypes}
         openPopups++
         WorkspaceMenu(activity,dark).show(chooser,root.width,root.height-root.paddingTop-root.paddingBottom-toolbar.height,
             activity.getString(R.string.header_all_workspaces),activity.getString(R.string.header_workspace_count,windows.size),
             listOf(WorkspaceMenu.Action(activity.getString(R.string.new_window),HeaderIcon.ADD){newWindow()},
                 WorkspaceMenu.Action(activity.getString(R.string.connections),HeaderIcon.CONNECTIONS){connections()}),
             listOf(WorkspaceMenu.Section(activity.getString(R.string.header_workspace_label),windows.map {window->
-                WorkspaceMenu.Action(window.title,HeaderIcon.WINDOW,window.phase,selected=window.id==ownId){if(window.id!=ownId)focusWindow(window.taskId)}
+                WorkspaceMenu.Action(window.title,HeaderIcon.WINDOW,window.phase,selected=window.id==ownId){if(window.id!=ownId)openWindow(window)}
             }))) { openPopups = (openPopups - 1).coerceAtLeast(0) }
+    }
+
+    /** A tab of this or another window (switching to it), or a window of an older build. */
+    private fun openWindow(window: com.example.dexcode.runtime.RuntimeWindow) {
+        if (!com.example.dexcode.tabs.TabHosts.focus(window.id)) focusWindow(window.taskId)
     }
 
     private fun focusWindow(id: Int) {
@@ -576,8 +621,9 @@ class WorkspaceHeader(
             connection?.takeIf { it.kind == com.example.dexcode.data.Kind.SSH }?.let { ssh ->
                 add(menuAction(R.string.terminal_label, HeaderIcon.TERMINAL) { com.example.dexcode.TerminalActivity.open(activity, ssh.id) })
             }
-            add(WorkspaceMenu.Action(activity.getString(R.string.header_close_workspace), HeaderIcon.CLOSE, destructive = true) {
-                activity.finishAndRemoveTask()
+            if (tab.host.tabs.size > 1) add(menuAction(R.string.tab_detach, HeaderIcon.WINDOW) { tab.host.detachTab(tab.tabId) })
+            add(WorkspaceMenu.Action(activity.getString(if (tab.host.tabs.size > 1) R.string.tab_close else R.string.header_close_workspace), HeaderIcon.CLOSE, destructive = true) {
+                tab.finish()
             })
         }
         val tools = buildList {
@@ -585,6 +631,7 @@ class WorkspaceHeader(
                 add(menuAction(R.string.header_connection_menu, HeaderIcon.STATUS) { showStatus(more) })
             }
             add(menuAction(R.string.header_preferences, HeaderIcon.SETTINGS) { showPreferences() })
+            add(menuAction(R.string.shortcuts_title, HeaderIcon.KEYBOARD) { ShortcutHelp.workspace(activity, palette) })
         }
         showMenu(more, currentWorkspaceTitle, listOf(
             section(R.string.header_editor_menu, editorItems),
@@ -617,7 +664,6 @@ class WorkspaceHeader(
                 add(activity.getString(R.string.header_detail_server) to "127.0.0.1:${owner.remotePort}")
             add(activity.getString(R.string.header_detail_phase) to lastPhase)
         }
-        val ownId = RuntimeTracker.id(activity)
         val forwards = RuntimeState.store.snapshotForwards().filter { it.windowId == ownId }.map { forward ->
             val port = forward.remotePort?.let { ":$it" } ?: forward.url
             StatusPanel.Forward(
@@ -646,7 +692,7 @@ class WorkspaceHeader(
                 icon = target?.let { connectionIcon(it, 28) } ?: HeaderIconDrawable(HeaderIcon.WINDOW, ink, activity.dp(28)),
                 dotColor = HeaderStatus.color(HeaderStatus.classify(window.phase), dark),
                 selected = window.id == ownId,
-                open = { if (window.id != ownId) focusWindow(window.taskId) },
+                open = { if (window.id != ownId) openWindow(window) },
             )
         }
         openPopups++
@@ -799,8 +845,7 @@ class WorkspaceHeader(
         updateActions()
         val store = RuntimeState.store
         val forwards = store.snapshotForwards() // Also detects SSH sessions that have disconnected.
-        val windows = store.snapshotWindows().filter { it.type == "SSH workspace" || it.type == "Web editor" }
-        val ownId = RuntimeTracker.id(activity)
+        val windows = store.snapshotWindows().filter { it.type in com.example.dexcode.tabs.TabKind.windowTypes }
         val own = windows.firstOrNull { it.id == ownId }
         val saved = connectionStore.getAll().associateBy { it.id }
         connection = connectionId?.let(saved::get)
@@ -815,71 +860,9 @@ class WorkspaceHeader(
         updateTaskDescription()
         lastWindowList = windows
         lastSaved = saved
-        val signature = windows.map { window ->
-            listOf(window.id, window.title, window.taskId, HeaderStatus.classify(window.phase),
-                window.connectionId?.let(saved::get)?.let { "${ConnectionAppearance.signature(it)}|${ConnectionAppearance.folderLabel(it)}" })
-        } to (backdrop != null) to dark
-        if (lastWindows == signature) return
-        lastWindows = signature
-        tabs.removeAllViews()
-        if (windows.isEmpty()) {
-            tabs.addView(button(title, title) {}, LinearLayout.LayoutParams(-2, -1))
-        } else windows.forEachIndexed { index, window ->
-            val selected = window.id == ownId
-            val owner = window.connectionId?.let(saved::get)
-            // Two lines: the workspace folder, then the connection; a dot shows that window's state.
-            val folder = owner?.let(ConnectionAppearance::folderLabel) ?: window.title
-            val duplicates = windows.count { other ->
-                (other.connectionId?.let(saved::get)?.let(ConnectionAppearance::folderLabel) ?: other.title) == folder
-            } > 1
-            val first = folder + if (duplicates) " · ${index + 1}" else ""
-            val secondary = if (backdrop != null) Color.argb(210, 255, 255, 255) else palette.muted
-            val label = android.text.SpannableStringBuilder(first).apply {
-                if (selected) setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, length, 0)
-                val start = length
-                append("\n").append(window.title)
-                setSpan(android.text.style.RelativeSizeSpan(.8f), start, length, 0)
-                setSpan(android.text.style.ForegroundColorSpan(secondary), start, length, 0)
-            }
-            val state = HeaderStatus.classify(window.phase)
-            tabs.addView(button("", activity.getString(R.string.header_switch_workspace, window.title)) {
-                if (!selected) focusWindow(window.taskId)
-            }.apply {
-                text = label
-                minWidth = activity.dp(96)
-                maxWidth = activity.dp(220)
-                maxLines = 2
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                setLineSpacing(0f, .92f)
-                ellipsize = TextUtils.TruncateAt.END
-                isSelected = selected
-                setTextColor(when {
-                    selected -> ink
-                    backdrop != null -> Color.argb(225, 255, 255, 255)
-                    else -> palette.muted
-                })
-                background = RippleDrawable(ColorStateList.valueOf(0x337faaff),
-                    pill(if (selected) palette.raised else Color.TRANSPARENT, if (selected) palette.line else Color.TRANSPARENT), null)
-                val windowIcon: android.graphics.drawable.Drawable =
-                    if (owner != null) connectionIcon(owner, 24)
-                    else HeaderIconDrawable(HeaderIcon.WINDOW, if (selected) accent else ink, activity.dp(14))
-                windowIcon.setBounds(0, 0, windowIcon.intrinsicWidth, windowIcon.intrinsicHeight)
-                val dot = HeaderIconDrawable(HeaderIcon.STATUS, HeaderStatus.color(state, dark), activity.dp(12))
-                dot.setBounds(0, 0, dot.intrinsicWidth, dot.intrinsicHeight)
-                setCompoundDrawablesRelative(windowIcon, null, dot, null)
-                compoundDrawablePadding = activity.dp(8)
-                setPadding(activity.dp(6), 0, activity.dp(8), 0)
-                tooltipText = "$folder · ${window.title} · ${activity.getString(state.label)}"
-                contentDescription = "${activity.getString(R.string.header_switch_workspace, window.title)} · $folder · ${activity.getString(state.label)}"
-            }, LinearLayout.LayoutParams(-2, activity.dp(40)).apply { leftMargin = activity.dp(2); rightMargin = activity.dp(2) })
-        }
-        tabs.post {
-            for (index in 0 until tabs.childCount) {
-                val tab = tabs.getChildAt(index)
-                if (tab.isSelected) tab.requestRectangleOnScreen(Rect(0, 0, tab.width, tab.height), true)
-            }
-            updateExclusions()
-        }
+        strip.render(windows, saved, TabStrip.Style(dark, ink, if (backdrop != null) Color.argb(225, 255, 255, 255) else palette.muted,
+            palette.raised, palette.line, backdrop != null)) { owner, size -> connectionIcon(owner, size) }
+        tabs.post { updateExclusions() }
     }
 
     private fun configureCaption() {
@@ -948,12 +931,17 @@ class WorkspaceHeader(
     override fun onStart(owner: LifecycleOwner) {
         active = true
         RuntimeState.store.addListener(update)
+        com.example.dexcode.tabs.TabHosts.addListener(update)
         handler.post(tick)
     }
     override fun onStop(owner: LifecycleOwner) {
         active = false
         RuntimeState.store.removeListener(update)
+        com.example.dexcode.tabs.TabHosts.removeListener(update)
         handler.removeCallbacksAndMessages(null)
     }
-    override fun onDestroy(owner: LifecycleOwner) { activity.lifecycle.removeObserver(this) }
+    override fun onDestroy(owner: LifecycleOwner) {
+        backdropPicker.unregister()
+        tab.lifecycle.removeObserver(this)
+    }
 }

@@ -386,4 +386,22 @@
     <string name="shortcut_exit">End the shell</string>
     <string name="shortcut_interrupt">Stop the running command</string>
     <string name="shortcut_sticky_modifier">Tap, then a key: applies to the next key only</string>
+    <string name="tab_terminal">Terminal</string>
+    <string name="tab_files">Files</string>
+    <string name="tab_close">Close tab</string>
+    <string name="tab_detach">Move to new window</string>
+    <string name="tab_move_left">Move left</string>
+    <string name="tab_move_right">Move right</string>
+    <string name="tab_show">Show</string>
+    <string name="tab_move_here">Move to this window</string>
+    <string name="tab_add">Add tab</string>
+    <string name="tab_add_editor">VS Code</string>
+    <string name="tab_add_this_connection">This connection</string>
+    <string name="tab_add_other_connection">Other connections</string>
+    <string name="shortcuts_group_tabs">Tabs and windows</string>
+    <string name="shortcut_tab_switch">Previous / next tab</string>
+    <string name="shortcut_tab_close">Close the tab</string>
+    <string name="shortcut_key_middle_click">Middle-click</string>
+    <string name="shortcut_key_drag_tab">Drag a tab</string>
+    <string name="shortcut_tab_drag">Reorder, move to another window, or drop on the desktop for a new window</string>
 </resources>

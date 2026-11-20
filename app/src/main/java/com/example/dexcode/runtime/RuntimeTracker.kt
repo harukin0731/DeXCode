@@ -5,7 +5,6 @@ import android.app.Application
 import android.os.Bundle
 import com.example.dexcode.CodeActivity
 import com.example.dexcode.PortActivity
-import com.example.dexcode.SshCodeActivity
 import com.example.dexcode.data.ConnectionStore
 
 object RuntimeTracker : Application.ActivityLifecycleCallbacks {
@@ -17,10 +16,8 @@ object RuntimeTracker : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
         val type = when (activity) {
-            is SshCodeActivity -> "SSH workspace"
-            is CodeActivity -> "Web editor"
+            // Editor, terminal and file windows hold tabs; each tab registers itself (WorkspaceTab).
             is PortActivity -> "Web / port window"
-            is com.example.dexcode.TerminalActivity -> "SSH terminal"
             else -> return
         }
         val connectionId = activity.intent.getStringExtra(CodeActivity.EXTRA_CONNECTION_ID)

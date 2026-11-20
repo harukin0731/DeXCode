@@ -46,9 +46,23 @@ import androidx.core.widget.doAfterTextChanged
 import android.widget.ScrollView
 import java.util.concurrent.Executors
 
-/** Connects to a remote workspace, bootstraps code-server, and exposes it through SSH. */
-class SshCodeActivity : AppCompatActivity() {
-    private val downloads by lazy { com.example.dexcode.download.WebDownloads(this) }
+/** A window that opens with an SSH VS Code workspace tab. */
+class SshCodeActivity : com.example.dexcode.tabs.WorkspaceHostActivity() {
+    override val initialKind = com.example.dexcode.tabs.TabKind.SSH_EDITOR
+
+    companion object {
+        const val EXTRA_CONNECTION_ID = CodeActivity.EXTRA_CONNECTION_ID
+        const val EXTRA_INITIAL_PATH = "initial_path"
+    }
+}
+
+/** Connects to a remote workspace, bootstraps code-server, and exposes it through SSH, as a tab. */
+class SshCodeTab : com.example.dexcode.tabs.WorkspaceTab() {
+    private val act get() = requireActivity() as AppCompatActivity
+    private fun dp(value: Int) = act.dp(value)
+    private val isFinishing get() = isDestroyedOrDetached || isRemoving
+    private val downloads by lazy { com.example.dexcode.download.WebDownloads(act, this) }
+    private var header: com.example.dexcode.ui.WorkspaceHeader? = null
     private lateinit var connection: Connection
     private lateinit var webView: WebView
     private lateinit var webContainer: FrameLayout
@@ -64,7 +78,7 @@ class SshCodeActivity : AppCompatActivity() {
     private var localWebPort: Int? = null
     private var initialPath: String? = null
     private var restoreAfterServerRestart: String? = null
-    private val sshPrompts by lazy { SshPrompts(this, connection.id) }
+    private val sshPrompts by lazy { SshPrompts(act, connection.id) }
 
     private val filePicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -78,54 +92,56 @@ class SshCodeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        downloads
-
-        val connectionId = intent.getStringExtra(EXTRA_CONNECTION_ID)
-        val savedConnection = connectionId?.let { ConnectionStore(this).get(it) }
+        val savedConnection = ConnectionStore(act).get(connectionId)
         if (savedConnection == null) {
-            Toast.makeText(this, "Connection not found", Toast.LENGTH_SHORT).show()
+            Toast.makeText(act, "Connection not found", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
         connection = savedConnection
-        initialPath = intent.getStringExtra(EXTRA_INITIAL_PATH)
+        initialPath = intent.getStringExtra(SshCodeActivity.EXTRA_INITIAL_PATH)
             ?.takeIf { it.startsWith("/") }
         if (connection.kind != Kind.SSH) {
             finish()
             return
         }
-        ConnectionStore(this).markLastUsed(connection.id)
+        ConnectionStore(act).markLastUsed(connection.id)
+        onBack { navigateBack() }
+    }
 
-        val root = LinearLayout(this).apply {
+    override fun onCreateView(inflater: android.view.LayoutInflater, container: android.view.ViewGroup?, savedInstanceState: Bundle?): View {
+        if (!::connection.isInitialized || connection.kind != Kind.SSH) return View(act)
+        downloads
+
+        val root = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
         }
-        val toolbar = Toolbar(this).apply {
+        val toolbar = Toolbar(act).apply {
             title = connection.name
             setTitleTextColor(Color.rgb(25, 27, 32))
             setBackgroundColor(Color.rgb(247, 247, 251))
             setNavigationIcon(R.drawable.ic_arrow_back)
-            setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+            setNavigationOnClickListener { navigateBack() }
         }
         toolbar.minimumHeight = dp(40)
         toolbar.setContentInsetsRelative(dp(4), dp(4))
         root.addView(toolbar, LinearLayout.LayoutParams(-1, dp(40)))
-        setSupportActionBar(toolbar)
 
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        progress = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.VISIBLE
             isIndeterminate = true
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
 
-        status = TextView(this).apply {
+        status = TextView(act).apply {
             setTextColor(Color.DKGRAY)
             setPadding(dp(18), dp(12), dp(18), dp(8))
         }
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
 
-        retry = com.example.dexcode.ui.AppSurface(this, false).retryButton(getString(R.string.retry)) { startSshConnection() }.apply {
+        retry = com.example.dexcode.ui.AppSurface(act, false).retryButton(getString(R.string.retry)) { startSshConnection() }.apply {
             visibility = View.GONE
         }
         root.addView(retry, LinearLayout.LayoutParams(-2, -2).apply {
@@ -134,31 +150,31 @@ class SshCodeActivity : AppCompatActivity() {
             bottomMargin = dp(8)
         })
 
-        webContainer = FrameLayout(this)
+        webContainer = FrameLayout(act)
         webContainer.visibility = View.GONE
         webView = createWebView()
         webContainer.addView(webView, FrameLayout.LayoutParams(-1, -1))
         root.addView(webContainer, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
-        com.example.dexcode.ui.WorkspaceHeader(this, root, toolbar, connection.name,
+        header = com.example.dexcode.ui.WorkspaceHeader(act, root, toolbar, connection.name,
             onPorts = { showOpenPortDialog() },
             onReconnect = { startSshConnection() },
             onReload = { webView.reload() },
-            onSettings = { AlertDialog.Builder(this).setTitle(R.string.settings).setMessage(R.string.webview_storage_info).setPositiveButton(android.R.string.ok, null).show() },
+            onSettings = { AlertDialog.Builder(act).setTitle(R.string.settings).setMessage(R.string.webview_storage_info).setPositiveButton(android.R.string.ok, null).show() },
             onProjectFiles = { showProjectFiles() },
             onServerManagement = { showServerManagement() },
+            tab = this,
         ) { webView }
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                navigateBack()
-            }
-        })
-
         startSshConnection()
+        return root
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean = false
+    override fun onTabShown() {
+        if (!::connection.isInitialized) return
+        act.title = connection.name
+        header?.onShown()
+        if (::webView.isInitialized) webView.requestFocus()
+    }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -177,15 +193,14 @@ class SshCodeActivity : AppCompatActivity() {
         restoreAfterServerRestart=null
         manager?.close()
         val nextManager = SshSessionManager(
-            applicationContext,
+            act.applicationContext,
             connection,
             object : SshSessionManager.Interaction {
                 override fun status(message: String) {
                     runOnUiThread {
                         if (currentGeneration == generation && !isFinishing) status.text = message
                         // Later generations are reconnects; the header shows them as "reconnecting".
-                        if (currentGeneration == generation) RuntimeTracker.phase(this@SshCodeActivity,
-                            if (currentGeneration > 1) com.example.dexcode.ui.HeaderStatus.reconnectingPhase(message) else message)
+                        if (currentGeneration == generation) phase(                            if (currentGeneration > 1) com.example.dexcode.ui.HeaderStatus.reconnectingPhase(message) else message)
                     }
                 }
 
@@ -197,7 +212,7 @@ class SshCodeActivity : AppCompatActivity() {
                     prompt: String?,
                 ): String? = sshPrompts.askSecret(kind, prompt)
             },
-            windowId = RuntimeTracker.id(this),
+            windowId = tabId,
         )
         manager = nextManager
         progress.visibility = View.VISIBLE
@@ -218,7 +233,7 @@ class SshCodeActivity : AppCompatActivity() {
                     retry.visibility = View.GONE
                     webContainer.visibility = View.VISIBLE
                     if (nextManager.forwardingRestoreErrors.isNotEmpty()) {
-                        Toast.makeText(this, R.string.fixed_forward_restore_failed, Toast.LENGTH_LONG).show()
+                        Toast.makeText(act, R.string.fixed_forward_restore_failed, Toast.LENGTH_LONG).show()
                     }
                     val defaultUrl=buildLocalWebUrl(localPort,nextManager.resolvedWorkspacePath)
                     val restore=restoreUrl?.takeIf { com.example.dexcode.util.UrlUtils.isSameOrigin(defaultUrl,it) &&
@@ -235,7 +250,7 @@ class SshCodeActivity : AppCompatActivity() {
                         getString(if(error is SshSessionManager.ServerPreparationException && nextManager.connected)R.string.server_prepare_failed else R.string.ssh_failed),
                         error.message.orEmpty(),
                     )
-                    RuntimeTracker.phase(this@SshCodeActivity, if(nextManager.connected)"SSH connected • server preparation failed" else "SSH connection failed")
+                    phase(if(nextManager.connected)"SSH connected • server preparation failed" else "SSH connection failed")
                     retry.visibility = View.VISIBLE
                 }
             }
@@ -245,7 +260,7 @@ class SshCodeActivity : AppCompatActivity() {
     private fun showProjectFiles() {
         val current = manager?.takeIf { it.connected }
         if (current == null) {
-            Toast.makeText(this, R.string.server_connect_first, Toast.LENGTH_SHORT).show()
+            Toast.makeText(act, R.string.server_connect_first, Toast.LENGTH_SHORT).show()
             return
         }
         val page = Uri.parse(webView.url.orEmpty())
@@ -254,20 +269,20 @@ class SshCodeActivity : AppCompatActivity() {
             page.getQueryParameter("folder")?.takeIf { it.startsWith("/") }
                 ?: page.getQueryParameter("workspace")?.takeIf { it.startsWith("/") }?.substringBeforeLast('/')?.ifEmpty { "/" }
         } else null
-        ProjectFilesActivity.open(this, connection.id, project ?: current.resolvedWorkspacePath)
+        host.addTab(ProjectFilesActivity.spec(connection.id, project ?: current.resolvedWorkspacePath))
     }
 
     private fun showServerManagement() {
         val current=manager?.takeIf{it.connected}
-        if(current==null){Toast.makeText(this,R.string.server_connect_first,Toast.LENGTH_SHORT).show();return}
-        com.example.dexcode.ui.ServerManagementDialog(this,current,executor) {
+        if(current==null){Toast.makeText(act,R.string.server_connect_first,Toast.LENGTH_SHORT).show();return}
+        com.example.dexcode.ui.ServerManagementDialog(act,current,executor) {
             restoreAfterServerRestart=webView.url
             startSshConnection()
         }.show()
     }
 
     private fun createWebView(isPopup: Boolean = false): WebView {
-        val view = DesktopWebView(this)
+        val view = DesktopWebView(act)
         val clipboardBridge = WebViewSettings.apply(view, allowLocalhost = true)
         var pageError: String? = null
         view.webViewClient = object : WebViewClient() {
@@ -291,7 +306,7 @@ class SshCodeActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 if (!isPopup) {
                     pageError = null
-                    RuntimeTracker.phase(this@SshCodeActivity, sshPagePhase("loading page"))
+                    phase(sshPagePhase("loading page"))
                 }
                 clipboardBridge.setPageUrl(url)
                 if (isPopup && promoteSshWindowPopup(view, url)) return
@@ -300,7 +315,7 @@ class SshCodeActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                if (!isPopup) RuntimeTracker.phase(this@SshCodeActivity, sshPagePhase(pageError ?: "page loaded"))
+                if (!isPopup) phase(sshPagePhase(pageError ?: "page loaded"))
                 clipboardBridge.setPageUrl(url)
                 view.evaluateJavascript(NativeClipboardBridge.INSTALL_SCRIPT, null)
                 downloads.install(view)
@@ -315,11 +330,11 @@ class SshCodeActivity : AppCompatActivity() {
                 if (request.isForMainFrame) {
                     if (!isPopup) {
                         pageError = "Page load failed (${error.errorCode})"
-                        RuntimeTracker.phase(this@SshCodeActivity, pageError!!)
+                        phase(pageError!!)
                     }
                     progress.visibility = View.GONE
                     Toast.makeText(
-                        this@SshCodeActivity,
+                        act,
                         getString(R.string.page_load_error, error.description),
                         Toast.LENGTH_LONG,
                     ).show()
@@ -330,7 +345,7 @@ class SshCodeActivity : AppCompatActivity() {
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
                 if (request.isForMainFrame && !isPopup) {
                     pageError = "HTTP ${response.statusCode}"
-                    RuntimeTracker.phase(this@SshCodeActivity, pageError!!)
+                    phase(pageError!!)
                 }
                 super.onReceivedHttpError(view, request, response)
             }
@@ -367,10 +382,10 @@ class SshCodeActivity : AppCompatActivity() {
                 resultMsg: Message,
             ): Boolean {
                 val child = createWebView(isPopup = true)
-                val holder = FrameLayout(this@SshCodeActivity)
+                val holder = FrameLayout(act)
                 holder.setBackgroundColor(Color.WHITE)
                 holder.addView(child, FrameLayout.LayoutParams(-1, -1))
-                val close = Button(this@SshCodeActivity).apply {
+                val close = Button(act).apply {
                     text = getString(R.string.close)
                     isAllCaps = false
                     setOnClickListener { closePopup(child) }
@@ -428,7 +443,7 @@ class SshCodeActivity : AppCompatActivity() {
                             .toString(),
                     )
                 } catch (error: Exception) {
-                    Toast.makeText(this, error.message.orEmpty(), Toast.LENGTH_LONG).show()
+                    Toast.makeText(act, error.message.orEmpty(), Toast.LENGTH_LONG).show()
                 }
                 return true
             }
@@ -479,16 +494,9 @@ class SshCodeActivity : AppCompatActivity() {
         val path = uri.encodedPath.orEmpty().ifBlank { "/" } +
             uri.encodedQuery?.let { "?$it" }.orEmpty() +
             uri.encodedFragment?.let { "#$it" }.orEmpty()
-        startActivity(
-            Intent(this, SshCodeActivity::class.java)
-                .putExtra(EXTRA_CONNECTION_ID, connection.id)
-                .putExtra(EXTRA_INITIAL_PATH, path)
-                .addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
-                        Intent.FLAG_ACTIVITY_NEW_DOCUMENT,
-                ),
-        )
+        // VS Code "New Window" opens a tab next to this one; it can be dragged out into its own window.
+        host.addTab(com.example.dexcode.tabs.TabSpec(com.example.dexcode.tabs.TabKind.SSH_EDITOR, connection.id,
+            Bundle().apply { putString(SshCodeActivity.EXTRA_INITIAL_PATH, path) }))
         return true
     }
 
@@ -515,48 +523,48 @@ class SshCodeActivity : AppCompatActivity() {
     }
 
     private fun showOpenPortDialog() {
-        val input = EditText(this).apply {
+        val input = EditText(act).apply {
             hint = "3000"
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_NUMBER
             setPadding(dp(22), dp(4), dp(22), 0)
         }
-        val fixedInput = EditText(this).apply {
+        val fixedInput = EditText(act).apply {
             hint = getString(R.string.android_port_auto_hint)
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_NUMBER
         }
-        val remember = CheckBox(this).apply {
+        val remember = CheckBox(act).apply {
             text = getString(R.string.remember_port_binding)
             isChecked = true
         }
-        val store = ConnectionStore(this)
+        val store = ConnectionStore(act)
         input.doAfterTextChanged { value ->
             val remote = value.toString().toIntOrNull()
             fixedInput.setText(store.get(connection.id)?.fixedPortBindings?.get(remote)?.toString().orEmpty())
         }
-        val copy = Button(this).apply { text = getString(R.string.copy_address); isAllCaps = false }
-        val form = LinearLayout(this).apply {
+        val copy = Button(act).apply { text = getString(R.string.copy_address); isAllCaps = false }
+        val form = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(4), dp(20), dp(8))
-            addView(TextView(this@SshCodeActivity).apply { text = getString(R.string.forward_remote_port) })
+            addView(TextView(act).apply { text = getString(R.string.forward_remote_port) })
             addView(input)
-            addView(TextView(this@SshCodeActivity).apply { text = getString(R.string.android_port) })
+            addView(TextView(act).apply { text = getString(R.string.android_port) })
             addView(fixedInput)
             addView(remember)
             val saved = store.get(connection.id)?.fixedPortBindings.orEmpty()
-            if (saved.isNotEmpty()) addView(TextView(this@SshCodeActivity).apply {
+            if (saved.isNotEmpty()) addView(TextView(act).apply {
                 text = getString(R.string.saved_port_bindings) + "\n" + saved.toSortedMap().entries.joinToString("\n") { "${it.key} → 127.0.0.1:${it.value}" }
             })
             manager?.forwardingRestoreErrors?.takeIf { it.isNotEmpty() }?.let { errors ->
-                addView(TextView(this@SshCodeActivity).apply { text = errors.joinToString("\n") })
+                addView(TextView(act).apply { text = errors.joinToString("\n") })
             }
             addView(copy)
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(act)
             .setTitle(R.string.open_port_url)
             .setMessage(R.string.fixed_forward_message)
-            .setView(ScrollView(this).apply { addView(form) })
+            .setView(ScrollView(act).apply { addView(form) })
             .setNegativeButton(R.string.cancel, null)
             .setNeutralButton(R.string.open_in_browser, null)
             .setPositiveButton(R.string.open_in_app, null)
@@ -585,10 +593,10 @@ class SshCodeActivity : AppCompatActivity() {
                     val url = "http://127.0.0.1:$localPort/"
                     dialog.dismiss()
                     if (destination == 0) {
-                        copyForwardUrl(this, url)
+                        copyForwardUrl(act, url)
                     } else if (destination == 1) {
                         startActivity(
-                            PortActivity.intent(this, url, "Port $remotePort").addFlags(
+                            PortActivity.intent(act, url, "Port $remotePort").addFlags(
                                 Intent.FLAG_ACTIVITY_NEW_TASK or
                                     Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
                                     Intent.FLAG_ACTIVITY_NEW_DOCUMENT,
@@ -614,7 +622,7 @@ class SshCodeActivity : AppCompatActivity() {
     }
 
     private fun showLinkDestinationDialog(url: String) {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(act)
             .setTitle(R.string.open_link)
             .setMessage(url)
             .setNegativeButton(R.string.cancel, null)
@@ -625,7 +633,7 @@ class SshCodeActivity : AppCompatActivity() {
 
     private fun openInApp(url: String, title: String) {
         startActivity(
-            PortActivity.intent(this, url, title)
+            PortActivity.intent(act, url, title)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
         )
     }
@@ -634,7 +642,7 @@ class SshCodeActivity : AppCompatActivity() {
         try {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(url)), "Open with"))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.no_browser, Toast.LENGTH_SHORT).show()
+            Toast.makeText(act, R.string.no_browser, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -674,13 +682,4 @@ class SshCodeActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    companion object {
-        const val EXTRA_CONNECTION_ID = CodeActivity.EXTRA_CONNECTION_ID
-        private const val MENU_NEW_WINDOW = 200
-        private const val MENU_CONNECTIONS = 201
-        private const val MENU_RELOAD = 202
-        private const val MENU_OPEN_PORT = 203
-        private const val MENU_SETTINGS = 204
-        const val EXTRA_INITIAL_PATH = "initial_path"
-    }
 }

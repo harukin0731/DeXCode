@@ -47,8 +47,22 @@ import org.json.JSONArray
 import org.json.JSONTokener
 import org.json.JSONObject
 
-class CodeActivity : AppCompatActivity() {
-    private val downloads by lazy { com.example.dexcode.download.WebDownloads(this) }
+/** A window that opens with a web VS Code (code-server, OpenVSCode or vscode.dev tunnel) tab. */
+class CodeActivity : com.example.dexcode.tabs.WorkspaceHostActivity() {
+    override val initialKind = com.example.dexcode.tabs.TabKind.WEB_EDITOR
+
+    companion object {
+        const val EXTRA_CONNECTION_ID = "connection_id"
+        const val EXTRA_INITIAL_URL = "initial_url"
+    }
+}
+
+/** A web VS Code workbench as a tab. */
+class CodeTab : com.example.dexcode.tabs.WorkspaceTab() {
+    private val act get() = requireActivity() as AppCompatActivity
+    private fun dp(value: Int) = act.dp(value)
+    private val downloads by lazy { com.example.dexcode.download.WebDownloads(act, this) }
+    private var header: com.example.dexcode.ui.WorkspaceHeader? = null
     private lateinit var connection: Connection
     private lateinit var webView: WebView
     private lateinit var webContainer: FrameLayout
@@ -77,50 +91,46 @@ class CodeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        downloads
-
-        val connectionId = intent.getStringExtra(EXTRA_CONNECTION_ID)
-        val savedConnection = connectionId?.let { ConnectionStore(this).get(it) }
+        val savedConnection = ConnectionStore(act).get(connectionId)
         if (savedConnection == null) {
-            Toast.makeText(this, "Connection not found", Toast.LENGTH_SHORT).show()
+            Toast.makeText(act, "Connection not found", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
         connection = savedConnection
-        ConnectionStore(this).markLastUsed(connection.id)
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                navigateBack()
-            }
-        })
+        ConnectionStore(act).markLastUsed(connection.id)
+        onBack { navigateBack() }
+    }
 
-        val root = LinearLayout(this).apply {
+    override fun onCreateView(inflater: android.view.LayoutInflater, container: android.view.ViewGroup?, savedInstanceState: Bundle?): View {
+        if (!::connection.isInitialized) return View(act)
+        downloads
+
+        val root = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
         }
-        val toolbar = Toolbar(this).apply {
+        val toolbar = Toolbar(act).apply {
             title = connection.name
             setTitleTextColor(Color.rgb(25, 27, 32))
             setBackgroundColor(Color.rgb(247, 247, 251))
             setNavigationIcon(R.drawable.ic_arrow_back)
-            setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+            setNavigationOnClickListener { navigateBack() }
         }
         toolbar.minimumHeight = dp(40)
         toolbar.setContentInsetsRelative(dp(4), dp(4))
         root.addView(toolbar, LinearLayout.LayoutParams(-1, dp(40)))
-        if (!usesBareTunnel()) setSupportActionBar(toolbar)
 
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        progress = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
 
-        webContainer = FrameLayout(this)
+        webContainer = FrameLayout(act)
         webView = createWebView()
         webContainer.addView(webView, FrameLayout.LayoutParams(-1, -1))
         root.addView(webContainer, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
         if (usesBareTunnel()) {
             toolbar.menu.add(R.string.connection_diagnostics).setOnMenuItemClickListener {
                 showDiagnostics()
@@ -131,7 +141,7 @@ class CodeActivity : AppCompatActivity() {
                 true
             }
         } else {
-            com.example.dexcode.ui.WorkspaceHeader(this, root, toolbar, connection.name,
+            header = com.example.dexcode.ui.WorkspaceHeader(act, root, toolbar, connection.name,
                 onPorts = { showOpenPortDialog() },
                 onReconnect = { webView.reload() },
                 onReload = { webView.reload() },
@@ -140,19 +150,26 @@ class CodeActivity : AppCompatActivity() {
                 onOpenTunnelInBrowser = if (UrlUtils.isVsCodeTunnelUrl(connection.url)) {
                     { openInBrowser(connection.url) }
                 } else null,
+                tab = this,
             ) { webView }
         }
 
         val restoredState = savedInstanceState?.let { webView.restoreState(it) }
         if (restoredState == null) {
-            val initialUrl = intent.getStringExtra(EXTRA_INITIAL_URL)
+            val initialUrl = intent.getStringExtra(CodeActivity.EXTRA_INITIAL_URL)
                 ?.takeIf { UrlUtils.isSameOrigin(connection.url, it) }
                 ?: connection.url
             webView.loadUrl(initialUrl)
         }
+        return root
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean = false
+    override fun onTabShown() {
+        if (!::connection.isInitialized) return
+        act.title = connection.name
+        header?.onShown()
+        if (::webView.isInitialized) webView.requestFocus()
+    }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -166,7 +183,7 @@ class CodeActivity : AppCompatActivity() {
     }
 
     private fun createWebView(isPopup: Boolean = false): WebView {
-        val view = DesktopWebView(this)
+        val view = DesktopWebView(act)
         if (usesTunnelTestProfile()) {
             androidx.webkit.WebViewCompat.setProfile(view, "dexcode-tunnel-test")
         }
@@ -182,7 +199,7 @@ class CodeActivity : AppCompatActivity() {
         ) {
             // WebView can enforce the parent COEP while reporting crossOriginIsolated=false.
             // Request the official CDN variant with the matching policy on the extension frame.
-            val script = assets.open("tunnel-extension-frame-coep.js").bufferedReader().use { it.readText() }
+            val script = act.assets.open("tunnel-extension-frame-coep.js").bufferedReader().use { it.readText() }
             androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
                 view, script, setOf("https://vscode.dev", "https://insiders.vscode.dev"),
             )
@@ -190,11 +207,11 @@ class CodeActivity : AppCompatActivity() {
         if (!isPopup && !usesBareTunnel() && UrlUtils.isVsCodeTunnelUrl(connection.url) &&
             androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)
         ) {
-            val script = assets.open("tunnel-transport-diagnostics.js").bufferedReader().use { it.readText() }
+            val script = act.assets.open("tunnel-transport-diagnostics.js").bufferedReader().use { it.readText() }
             androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
                 view, script, setOf("https://vscode.dev", "https://insiders.vscode.dev"),
             )
-            val frameScript = assets.open("tunnel-extension-frame-diagnostics.js").bufferedReader().use { it.readText() }
+            val frameScript = act.assets.open("tunnel-extension-frame-diagnostics.js").bufferedReader().use { it.readText() }
             androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
                 view, frameScript,
                 setOf("https://*.vscode-cdn.net", "https://vscode.dev", "https://insiders.vscode.dev"),
@@ -224,7 +241,7 @@ class CodeActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 if (!isPopup) {
                     pageError = null
-                    RuntimeTracker.phase(this@CodeActivity, "Loading page")
+                    phase("Loading page")
                 }
                 diagnostics.record(if (isPopup) "POPUP START" else "PAGE START", url)
                 clipboardBridge.setPageUrl(url)
@@ -234,7 +251,7 @@ class CodeActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                if (!isPopup) RuntimeTracker.phase(this@CodeActivity, pageError ?: "Page loaded")
+                if (!isPopup) phase(pageError ?: "Page loaded")
                 diagnostics.record(if (isPopup) "POPUP FINISH" else "PAGE FINISH", url)
                 clipboardBridge.setPageUrl(url)
                 if (!usesBareTunnel()) {
@@ -255,11 +272,11 @@ class CodeActivity : AppCompatActivity() {
                 if (request.isForMainFrame) {
                     if (!isPopup) {
                         pageError = "Page load failed (${error.errorCode})"
-                        RuntimeTracker.phase(this@CodeActivity, pageError!!)
+                        phase(pageError!!)
                     }
                     progress.visibility = View.GONE
                     Toast.makeText(
-                        this@CodeActivity,
+                        act,
                         getString(R.string.page_load_error, error.description),
                         Toast.LENGTH_LONG,
                     ).show()
@@ -274,7 +291,7 @@ class CodeActivity : AppCompatActivity() {
                 diagnostics.record("HTTP ${response.statusCode} main=${request.isForMainFrame}", request.url.toString())
                 if (request.isForMainFrame && !isPopup) {
                     pageError = "HTTP ${response.statusCode}"
-                    RuntimeTracker.phase(this@CodeActivity, pageError!!)
+                    phase(pageError!!)
                 }
                 super.onReceivedHttpError(view, request, response)
             }
@@ -286,7 +303,7 @@ class CodeActivity : AppCompatActivity() {
                 diagnostics.record("TLS ERROR ${error.primaryError}", error.url)
                 if (!isPopup) {
                     pageError = "TLS error (${error.primaryError})"
-                    RuntimeTracker.phase(this@CodeActivity, pageError!!)
+                    phase(pageError!!)
                 }
                 // Preserve WebView's default certificate rejection.
                 super.onReceivedSslError(view, handler, error)
@@ -351,11 +368,11 @@ class CodeActivity : AppCompatActivity() {
         ): Boolean {
             diagnostics.record("POPUP CREATED gesture=$isUserGesture")
             val child = createWebView(isPopup = true)
-            val holder = FrameLayout(this@CodeActivity)
+            val holder = FrameLayout(act)
             holder.setBackgroundColor(Color.WHITE)
             holder.addView(child, FrameLayout.LayoutParams(-1, -1))
 
-            val close = Button(this@CodeActivity).apply {
+            val close = Button(act).apply {
                 text = getString(R.string.close)
                 isAllCaps = false
                 setOnClickListener { closePopup(child) }
@@ -453,7 +470,7 @@ class CodeActivity : AppCompatActivity() {
                 if (callbackTransfers[view]?.poll !== this) return
                 if (SystemClock.uptimeMillis() >= deadline) {
                     diagnostics.record("CALLBACK TIMEOUT", url)
-                    Toast.makeText(this@CodeActivity, R.string.tunnel_callback_timeout, Toast.LENGTH_LONG).show()
+                    Toast.makeText(act, R.string.tunnel_callback_timeout, Toast.LENGTH_LONG).show()
                     finishTransfer()
                     return
                 }
@@ -520,7 +537,7 @@ class CodeActivity : AppCompatActivity() {
             popupExternalOrigins += view
             diagnostics.record("AUTH POPUP RETAINED", url)
             // The header shows "login required" until this sign-in window closes.
-            RuntimeTracker.phase(this, com.example.dexcode.ui.HeaderStatus.LOGIN_REQUIRED_PHASE)
+            phase(com.example.dexcode.ui.HeaderStatus.LOGIN_REQUIRED_PHASE)
             return false
         }
         if (!UrlUtils.shouldPromoteEditorPopup(connection.url, url, popupExternalOrigins.contains(view)) ||
@@ -534,16 +551,9 @@ class CodeActivity : AppCompatActivity() {
         webContainer.removeView(holder)
         view.stopLoading()
         view.destroy()
-        startActivity(
-            Intent(this, CodeActivity::class.java)
-                .putExtra(EXTRA_CONNECTION_ID, connection.id)
-                .putExtra(EXTRA_INITIAL_URL, url)
-                .addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
-                        Intent.FLAG_ACTIVITY_NEW_DOCUMENT,
-                ),
-        )
+        // VS Code "New Window" opens a tab next to this one; it can be dragged out into its own window.
+        host.addTab(com.example.dexcode.tabs.TabSpec(com.example.dexcode.tabs.TabKind.WEB_EDITOR, connection.id,
+            Bundle().apply { putString(CodeActivity.EXTRA_INITIAL_URL, url) }))
         return true
     }
 
@@ -563,12 +573,12 @@ class CodeActivity : AppCompatActivity() {
         diagnostics.record("NAVIGATION redirect=$isRedirect gesture=$hasGesture", target)
         val mapped = UrlUtils.mapLocalhostToCodeServer(target, connection.url)
         if (mapped != null) {
-            RuntimeState.store.addProxyUrl(RuntimeTracker.id(this), connection.name, mapped)
+            RuntimeState.store.addProxyUrl(tabId, connection.name, mapped)
             view.loadUrl(mapped)
             return true
         }
         if (UrlUtils.isVsCodeTunnelUrl(connection.url) && UrlUtils.isLocalhost(target)) {
-            Toast.makeText(this, R.string.tunnel_ports_hint, Toast.LENGTH_LONG).show()
+            Toast.makeText(act, R.string.tunnel_ports_hint, Toast.LENGTH_LONG).show()
             return true
         }
 
@@ -614,15 +624,15 @@ class CodeActivity : AppCompatActivity() {
         child.stopLoading()
         child.destroy()
         if (popupExternalOrigins.isEmpty()) {
-            val own = RuntimeState.store.snapshotWindows().firstOrNull { it.id == RuntimeTracker.id(this) }
-            if (own?.phase == com.example.dexcode.ui.HeaderStatus.LOGIN_REQUIRED_PHASE) RuntimeTracker.phase(this, "Page loaded")
+            val own = RuntimeState.store.snapshotWindows().firstOrNull { it.id == tabId }
+            if (own?.phase == com.example.dexcode.ui.HeaderStatus.LOGIN_REQUIRED_PHASE) phase("Page loaded")
         }
     }
 
     private fun openNewCodeWindow() {
         startActivity(
-            Intent(this, CodeActivity::class.java)
-                .putExtra(EXTRA_CONNECTION_ID, connection.id)
+            Intent(act, CodeActivity::class.java)
+                .putExtra(CodeActivity.EXTRA_CONNECTION_ID, connection.id)
                 .addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
@@ -633,26 +643,26 @@ class CodeActivity : AppCompatActivity() {
 
     private fun showConnections() {
         startActivity(
-            Intent(this, MainActivity::class.java)
+            Intent(act, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_SHOW_CONNECTIONS, true),
         )
     }
 
     private fun showOpenPortDialog() {
-        val input = EditText(this).apply {
+        val input = EditText(act).apply {
             hint = getString(R.string.url_hint)
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_URI
             setPadding(dp(22), dp(4), dp(22), 0)
         }
-        val copy = Button(this).apply { text = getString(R.string.copy_address); isAllCaps = false }
-        val form = LinearLayout(this).apply {
+        val copy = Button(act).apply { text = getString(R.string.copy_address); isAllCaps = false }
+        val form = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             addView(input)
             addView(copy)
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(act)
             .setTitle(R.string.open_port_url)
             .setMessage(if (UrlUtils.isVsCodeTunnelUrl(connection.url)) R.string.tunnel_ports_hint else R.string.port_proxy_message)
             .setView(form)
@@ -668,11 +678,11 @@ class CodeActivity : AppCompatActivity() {
                     input.error = getString(if (UrlUtils.isVsCodeTunnelUrl(connection.url)) R.string.tunnel_ports_hint else R.string.invalid_port_url)
                 } else {
                     if (raw.toIntOrNull() != null || UrlUtils.isLocalhost(if ("://" in raw) raw else "http://$raw")) {
-                        RuntimeState.store.addProxyUrl(RuntimeTracker.id(this), connection.name, url)
+                        RuntimeState.store.addProxyUrl(tabId, connection.name, url)
                     }
                     dialog.dismiss()
                     when (destination) {
-                        0 -> copyForwardUrl(this, url)
+                        0 -> copyForwardUrl(act, url)
                         1 -> openInApp(url, "Port")
                         else -> openInBrowser(url)
                     }
@@ -686,7 +696,7 @@ class CodeActivity : AppCompatActivity() {
     }
 
     private fun showLinkDestinationDialog(url: String) {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(act)
             .setTitle(R.string.open_link)
             .setMessage(url)
             .setNegativeButton(R.string.cancel, null)
@@ -697,7 +707,7 @@ class CodeActivity : AppCompatActivity() {
 
     private fun openInApp(url: String, title: String) {
         startActivity(
-            PortActivity.intent(this, url, title)
+            PortActivity.intent(act, url, title)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
         )
     }
@@ -706,12 +716,12 @@ class CodeActivity : AppCompatActivity() {
         try {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(url)), "Open with"))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.no_browser, Toast.LENGTH_SHORT).show()
+            Toast.makeText(act, R.string.no_browser, Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun showSettings() {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(act)
             .setTitle(R.string.settings)
             .setMessage(R.string.webview_storage_info)
             .setPositiveButton(android.R.string.ok, null)
@@ -729,8 +739,8 @@ class CodeActivity : AppCompatActivity() {
         usesStandardTunnelAgent() && intent.getBooleanExtra("tunnel_bare_webview", false)
 
     private fun openTunnelTest(standardAgent: Boolean, bare: Boolean = false) {
-        startActivity(Intent(this, CodeActivity::class.java)
-            .putExtra(EXTRA_CONNECTION_ID, connection.id)
+        startActivity(Intent(act, CodeActivity::class.java)
+            .putExtra(CodeActivity.EXTRA_CONNECTION_ID, connection.id)
             .putExtra("tunnel_test_profile", true)
             .putExtra("tunnel_standard_agent", standardAgent)
             .putExtra("tunnel_bare_webview", bare)
@@ -756,21 +766,21 @@ class CodeActivity : AppCompatActivity() {
                     "originCheck", "moduleFetch", "policy")
                     .joinToString(" ") { key -> "$key=${counters.optInt(key)}" }
             } ?: "unavailable"
-            val version = androidx.webkit.WebViewCompat.getCurrentWebViewPackage(this)?.versionName ?: "unknown"
+            val version = androidx.webkit.WebViewCompat.getCurrentWebViewPackage(act)?.versionName ?: "unknown"
             val baseReport = "WebView=$version\nTestProfile=${usesTunnelTestProfile()}\nStandardUserAgent=${usesStandardTunnelAgent()}\nBareWebView=${usesBareTunnel()}\nPage=${ConnectionDiagnostics.safeTarget(webView.url.orEmpty())}\nreadyState=$state\n$capabilities\nwebSocketWindow=$transport\nextensionHostStartup=$extensionHost\n\n${diagnostics.report()}"
             val resource = snapshot?.optString("extensionHostResource").orEmpty()
             var report = baseReport
-            val text = TextView(this).apply {
+            val text = TextView(act).apply {
                 setText(report)
                 setTextIsSelectable(true)
                 typeface = android.graphics.Typeface.MONOSPACE
                 setPadding(dp(16), dp(8), dp(16), dp(8))
             }
-            val dialog = AlertDialog.Builder(this)
+            val dialog = AlertDialog.Builder(act)
                 .setTitle(R.string.connection_diagnostics)
-                .setView(ScrollView(this).apply { addView(text) })
+                .setView(ScrollView(act).apply { addView(text) })
                 .setNeutralButton(R.string.copy_diagnostics) { _, _ ->
-                    getSystemService(android.content.ClipboardManager::class.java)
+                    act.getSystemService(android.content.ClipboardManager::class.java)
                         .setPrimaryClip(android.content.ClipData.newPlainText("DeXCode diagnostics", report))
                 }
                 .setPositiveButton(android.R.string.ok, null)
@@ -789,7 +799,7 @@ class CodeActivity : AppCompatActivity() {
                 Thread {
                     val outcome = ConnectionDiagnostics.probeExtensionHost(resource)
                     runOnUiThread {
-                        if (dialog.isShowing && !isDestroyed) {
+                        if (dialog.isShowing && !isDestroyedOrDetached) {
                             report = "$baseReport\nextensionHostProbe=$outcome"
                             text.text = report
                         }
@@ -805,7 +815,7 @@ class CodeActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        webView.saveState(outState)
+        if (::webView.isInitialized) webView.saveState(outState)
         super.onSaveInstanceState(outState)
     }
 
@@ -830,15 +840,7 @@ class CodeActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val EXTRA_CONNECTION_ID = "connection_id"
-        private const val MENU_NEW_WINDOW = 100
-        private const val MENU_CONNECTIONS = 101
-        private const val MENU_RELOAD = 102
-        private const val MENU_OPEN_PORT = 103
-        private const val MENU_SETTINGS = 104
-        private const val MENU_DIAGNOSTICS = 105
         private const val CALLBACK_BRIDGE_DELAY_MS = 250L
         private const val CALLBACK_BRIDGE_TIMEOUT_MS = 30_000L
-        const val EXTRA_INITIAL_URL = "initial_url"
     }
 }

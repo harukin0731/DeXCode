@@ -57,6 +57,17 @@ object ShortcutHelp {
         }
     }
 
+    /** The window-level shortcuts, shown from the editor header (VS Code lists its own in its palette). */
+    fun workspace(activity: AppCompatActivity, surface: AppSurface) = show(activity, surface,
+        activity.getString(R.string.shortcuts_title), listOf(
+            Group(activity.getString(R.string.shortcuts_group_tabs), listOf(
+                "Ctrl+Alt+← / Ctrl+Alt+→" to activity.getString(R.string.shortcut_tab_switch),
+                "Ctrl+Alt+W" to activity.getString(R.string.shortcut_tab_close),
+                activity.getString(R.string.shortcut_key_middle_click) to activity.getString(R.string.shortcut_tab_close),
+                activity.getString(R.string.shortcut_key_drag_tab) to activity.getString(R.string.shortcut_tab_drag),
+            )),
+        ))
+
     fun terminal(activity: AppCompatActivity, surface: AppSurface) = show(activity, surface,
         activity.getString(R.string.shortcuts_title), listOf(
             Group(activity.getString(R.string.shortcuts_group_edit), listOf(
@@ -74,6 +85,12 @@ object ShortcutHelp {
                 "Enter" to activity.getString(R.string.shortcut_reconnect),
                 "Ctrl+D" to activity.getString(R.string.shortcut_exit),
                 "Ctrl+C" to activity.getString(R.string.shortcut_interrupt),
+            )),
+            Group(activity.getString(R.string.shortcuts_group_tabs), listOf(
+                "Ctrl+Alt+← / Ctrl+Alt+→" to activity.getString(R.string.shortcut_tab_switch),
+                "Ctrl+Alt+W" to activity.getString(R.string.shortcut_tab_close),
+                activity.getString(R.string.shortcut_key_middle_click) to activity.getString(R.string.shortcut_tab_close),
+                activity.getString(R.string.shortcut_key_drag_tab) to activity.getString(R.string.shortcut_tab_drag),
             )),
             Group(activity.getString(R.string.shortcuts_group_help), listOf(
                 "Ctrl+/" to activity.getString(R.string.shortcut_help),

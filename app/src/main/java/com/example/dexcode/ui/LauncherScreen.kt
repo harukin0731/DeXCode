@@ -315,6 +315,16 @@ class LauncherScreen(
     @Suppress("DEPRECATION")
     private fun taskId(info: ActivityManager.RecentTaskInfo) = if (Build.VERSION.SDK_INT >= 29) info.taskId else info.id
 
+    /** "Terminal · home-server" for terminal and file tabs; editors keep the connection name. */
+    private fun windowLabel(window: RuntimeWindow) = when (com.example.dexcode.tabs.TabKind.forType(window.type)) {
+        com.example.dexcode.tabs.TabKind.TERMINAL -> activity.getString(R.string.tab_terminal) + " · " + window.title
+        com.example.dexcode.tabs.TabKind.FILES -> activity.getString(R.string.tab_files) + " · " + window.title
+        else -> window.title
+    }
+
+    /** Shows that tab, switching tabs inside its window when needed. */
+    private fun focus(window: RuntimeWindow) { if (!com.example.dexcode.tabs.TabHosts.focus(window.id)) focus(window.taskId) }
+
     private fun focus(taskId: Int) {
         val moved = runCatching {
             activity.getSystemService(ActivityManager::class.java).appTasks.firstOrNull { taskId(it.taskInfo) == taskId }
@@ -449,7 +459,7 @@ class LauncherScreen(
                     addView(text(window.title, 14f, surface.ink, bold = true))
                     addView(text(window.type, 12f, surface.muted))
                 }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(pillButton(activity.getString(R.string.launcher_bring_front), primary = false) { focus(window.taskId) })
+                addView(pillButton(activity.getString(R.string.launcher_bring_front), primary = false) { focus(window) })
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
     }
@@ -481,7 +491,7 @@ class LauncherScreen(
                 setPadding(0, dp(12), 0, 0)
                 addView(pillButton(activity.getString(R.string.launcher_details), primary = false) { showDetailDialog(connection, data) },
                     LinearLayout.LayoutParams(0, -2, 1f))
-                addView(pillButton(activity.getString(R.string.launcher_bring_front), primary = true) { focus(windows.first().taskId) },
+                addView(pillButton(activity.getString(R.string.launcher_bring_front), primary = true) { focus(windows.first()) },
                     LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
             })
         }
@@ -620,7 +630,7 @@ class LauncherScreen(
             addView(pillButton(activity.getString(if (windows.isEmpty()) {
                 if (connection.kind == Kind.SSH) R.string.home_open_editor else R.string.home_open_web
             } else R.string.launcher_bring_front), primary = true) {
-                done(); if (windows.isEmpty()) actions.open(connection) else focus(windows.first().taskId)
+                done(); if (windows.isEmpty()) actions.open(connection) else focus(windows.first())
             })
         })
         val cards = listOf(windowsCard(windows), infoCard(connection), forwardsCard(forwards))
@@ -656,11 +666,11 @@ class LauncherScreen(
             addView(LinearLayout(activity).apply {
                 gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(44); setPadding(dp(12), 0, dp(12), 0)
                 background = ripple(surface.background, 10)
-                isFocusable = true; setOnClickListener { focus(window.taskId) }
-                contentDescription = "${window.title} · ${activity.getString(state.label)}"
+                isFocusable = true; setOnClickListener { focus(window) }
+                contentDescription = "${windowLabel(window)} · ${activity.getString(state.label)}"
                 addView(View(activity).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(HeaderStatus.color(state, surface.dark)) } },
                     LinearLayout.LayoutParams(dp(8), dp(8)))
-                addView(text("${window.title} · ${activity.getString(state.label)}", 14f, surface.ink).apply { setPadding(dp(12), 0, dp(8), 0) },
+                addView(text("${windowLabel(window)} · ${activity.getString(state.label)}", 14f, surface.ink).apply { setPadding(dp(12), 0, dp(8), 0) },
                     LinearLayout.LayoutParams(0, -2, 1f))
                 addView(text(activity.getString(R.string.launcher_bring_front), 12f, surface.accent, bold = true))
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })

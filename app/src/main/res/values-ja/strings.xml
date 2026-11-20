@@ -386,4 +386,22 @@
     <string name="shortcut_exit">シェルを終了</string>
     <string name="shortcut_interrupt">実行中のコマンドを止める</string>
     <string name="shortcut_sticky_modifier">押してから次のキー:次の1キーだけに効きます</string>
+    <string name="tab_terminal">ターミナル</string>
+    <string name="tab_files">ファイル</string>
+    <string name="tab_close">タブを閉じる</string>
+    <string name="tab_detach">新しいウィンドウに移動</string>
+    <string name="tab_move_left">左へ移動</string>
+    <string name="tab_move_right">右へ移動</string>
+    <string name="tab_show">表示</string>
+    <string name="tab_move_here">このウィンドウに移動</string>
+    <string name="tab_add">タブを追加</string>
+    <string name="tab_add_editor">VS Code</string>
+    <string name="tab_add_this_connection">この接続</string>
+    <string name="tab_add_other_connection">ほかの接続</string>
+    <string name="shortcuts_group_tabs">タブとウィンドウ</string>
+    <string name="shortcut_tab_switch">前 / 次のタブ</string>
+    <string name="shortcut_tab_close">タブを閉じる</string>
+    <string name="shortcut_key_middle_click">中クリック</string>
+    <string name="shortcut_key_drag_tab">タブをドラッグ</string>
+    <string name="shortcut_tab_drag">並べ替え・別ウィンドウへ移動・デスクトップに離すと新しいウィンドウ</string>
 </resources>

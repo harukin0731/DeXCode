@@ -20,7 +20,14 @@ import java.util.concurrent.Executors
 import org.json.JSONObject
 
 /** HTTP goes to DownloadManager; browser-local data is streamed to a user-selected document. */
-class WebDownloads(private val activity: AppCompatActivity) : DefaultLifecycleObserver {
+/**
+ * [owner] is the tab (or window) the downloads belong to. The save picker is registered on the
+ * activity registry directly, which works even for a tab added to a window that is already running.
+ */
+class WebDownloads(
+    private val activity: AppCompatActivity,
+    private val owner: LifecycleOwner = activity,
+) : DefaultLifecycleObserver {
     private data class Saved(val file: File, val name: String)
     private val worker = Executors.newSingleThreadExecutor()
     private val transfers = mutableMapOf<String, DownloadTransfer>() // worker thread only
@@ -29,7 +36,8 @@ class WebDownloads(private val activity: AppCompatActivity) : DefaultLifecycleOb
     private var failureDialog: AlertDialog? = null
     @Volatile private var closed = false
     private val script = activity.assets.open("download.js").bufferedReader().use { it.readText() }
-    private val picker = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    private val picker = activity.activityResultRegistry.register("web-download-${java.util.UUID.randomUUID()}",
+        ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val item = saving
         saving = null
         if (item != null && !closed) worker.execute {
@@ -46,7 +54,7 @@ class WebDownloads(private val activity: AppCompatActivity) : DefaultLifecycleOb
         nextSave()
     }
 
-    init { activity.lifecycle.addObserver(this) }
+    init { owner.lifecycle.addObserver(this) }
 
     fun attach(view: WebView) {
         val messages = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
@@ -206,6 +214,7 @@ class WebDownloads(private val activity: AppCompatActivity) : DefaultLifecycleOb
             transfers.clear()
         }
         worker.shutdown()
-        activity.lifecycle.removeObserver(this)
+        picker.unregister()
+        owner.lifecycle.removeObserver(this)
     }
 }

@@ -20,7 +20,6 @@ import com.example.dexcode.util.dp
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
-import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.example.dexcode.R
 import com.example.dexcode.ssh.SshSessionManager
@@ -36,6 +35,11 @@ class ProjectFilesDialog(
     initialPath: String,
     private val chooseFolder: () -> Unit,
     private val chrome: ConnectionChrome? = null,
+    // Shows the finished screen (a tab puts it in its container) and closes it.
+    private val present: (View) -> Unit = { activity.setContentView(it) },
+    private val onClose: () -> Unit = { activity.finish() },
+    // Optional widget placed in the title row (the window's tab strip).
+    private val titleAccessory: View? = null,
 ) {
     private data class Entry(val name: String, val directory: Boolean, val uri: Uri? = null)
 
@@ -243,7 +247,8 @@ class ProjectFilesDialog(
                             setTextColor(it.muted)
                         })
                     }
-                }, LinearLayout.LayoutParams(0, -2, 1f))
+                }, if (titleAccessory == null) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
+                titleAccessory?.let { addView(it, LinearLayout.LayoutParams(0, activity.dp(44), 1f).apply { marginStart = activity.dp(12) }) }
                 addView(refresh)
                 addView(close)
             })
@@ -271,17 +276,14 @@ class ProjectFilesDialog(
             if (right - left != oldRight - oldLeft) updateLayout()
         }
         refreshPaneLayout = ::updateLayout
-        activity.setContentView(content)
+        present(content)
         chrome?.install(content, activity.dp(12), headerDp = 56)
         attached = true
-        activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (!busy) activity.finish() }
-        })
         updateLayout()
         reload()
     }
 
-    fun dismiss() { if (!busy) activity.finish() }
+    fun dismiss() { if (!busy) onClose() }
 
     fun setFolder(uri: Uri) {
         if (!attached || activity.isFinishing) return

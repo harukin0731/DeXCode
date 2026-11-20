@@ -1,0 +1,199 @@
+package com.example.dexcode.tabs
+
+import android.app.ActivityManager
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.widget.FrameLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
+import com.example.dexcode.R
+import java.lang.ref.WeakReference
+
+/**
+ * A DeX window holding tabs. CodeActivity, SshCodeActivity, TerminalActivity and
+ * ProjectFilesActivity are thin subclasses: each opens with one tab of its kind, so every existing
+ * launch path still works, and more tabs can be added, moved between windows or detached.
+ */
+abstract class WorkspaceHostActivity : AppCompatActivity() {
+    /** The kind of the tab a fresh window of this class opens with. */
+    protected abstract val initialKind: TabKind
+
+    private val order = ArrayList<String>()
+    var selectedId: String? = null
+        private set
+
+    val tabs: List<WorkspaceTab> get() = order.mapNotNull { supportFragmentManager.findFragmentByTag(it) as? WorkspaceTab }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(FrameLayout(this).apply {
+            id = R.id.tab_container
+            // A tab dropped on a window's content is taken (and ignored), so only a drop outside every
+            // window counts as unhandled and opens a new window.
+            setOnDragListener { _, event ->
+                event.action != android.view.DragEvent.ACTION_DRAG_STARTED ||
+                    event.clipDescription?.label == com.example.dexcode.ui.TabStrip.DRAG_LABEL
+            }
+        })
+        TabHosts.register(this)
+        if (savedInstanceState != null) {
+            order += savedInstanceState.getStringArrayList(STATE_ORDER).orEmpty()
+                .filter { supportFragmentManager.findFragmentByTag(it) != null }
+            savedInstanceState.getString(STATE_SELECTED)?.takeIf { it in order }?.let { select(it) }
+                ?: order.firstOrNull()?.let { select(it) }
+        }
+        if (order.isEmpty()) {
+            val spec = TabSpec.fromIntent(intent, initialKind)
+            if (spec == null) { finish(); return }
+            addTab(spec)
+            // A tab dragged out of another window: that window drops its copy once this one exists.
+            intent.getStringExtra(EXTRA_DETACHED_FROM)?.let { TabHosts.closeTab(it) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_SELECT_TAB)?.takeIf { it in order }?.let { select(it) }
+    }
+
+    fun addTab(spec: TabSpec, select: Boolean = true): String {
+        val tab = WorkspaceTab.create(spec)
+        val id = tab.requireArguments().getString(WorkspaceTab.ARG_TAB_ID)!!
+        supportFragmentManager.beginTransaction().apply {
+            setReorderingAllowed(true)
+            add(R.id.tab_container, tab, id)
+            if (!select) hide(tab).setMaxLifecycle(tab, Lifecycle.State.STARTED)
+        }.commitNow()
+        order += id
+        if (select || selectedId == null) select(id) else TabHosts.changed()
+        return id
+    }
+
+    fun select(id: String) {
+        val target = supportFragmentManager.findFragmentByTag(id) as? WorkspaceTab ?: return
+        supportFragmentManager.beginTransaction().apply {
+            setReorderingAllowed(true)
+            tabs.forEach { tab ->
+                if (tab === target) show(tab).setMaxLifecycle(tab, Lifecycle.State.RESUMED)
+                else hide(tab).setMaxLifecycle(tab, Lifecycle.State.STARTED)
+            }
+        }.commitNow()
+        selectedId = id
+        target.view?.requestApplyInsets()
+        target.onTabShown()
+        TabHosts.changed()
+    }
+
+    fun closeTab(id: String) {
+        val tab = supportFragmentManager.findFragmentByTag(id) ?: return
+        val index = order.indexOf(id)
+        order.remove(id)
+        if (order.isEmpty()) {
+            finishAndRemoveTask()
+            return
+        }
+        supportFragmentManager.beginTransaction().remove(tab).commitNow()
+        if (selectedId == id) select(order[index.coerceAtMost(order.lastIndex)]) else TabHosts.changed()
+    }
+
+    /** Opens the tab in a new window (it reloads there) and removes it from this one. */
+    fun detachTab(id: String) {
+        val tab = tabs.firstOrNull { it.tabId == id } ?: return
+        startActivity(tab.spec.windowIntent(this).putExtra(EXTRA_DETACHED_FROM, id))
+        if (order.size == 1) finishAndRemoveTask()
+    }
+
+    fun moveTab(id: String, to: Int) {
+        if (id !in order) return
+        order.remove(id)
+        order.add(to.coerceIn(0, order.size), id)
+        TabHosts.changed()
+    }
+
+    fun indexOf(id: String) = order.indexOf(id)
+
+    /** Brings this window to the front, optionally switching to one of its tabs. */
+    fun bringToFront(tabId: String? = null) {
+        tabId?.let { select(it) }
+        runCatching {
+            getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
+                @Suppress("DEPRECATION")
+                (if (Build.VERSION.SDK_INT >= 29) it.taskInfo.taskId else it.taskInfo.id) == taskId
+            }?.moveToFront()
+        }
+    }
+
+    /**
+     * Ctrl+Alt+← / → switch tabs and Ctrl+Alt+W closes one. Handled before the page sees the keys;
+     * VS Code itself binds Ctrl+Tab, Ctrl+PageUp/Down and Ctrl+W, so those stay with the editor.
+     */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.isCtrlPressed && event.isAltPressed && !event.isShiftPressed) {
+            val index = selectedId?.let { order.indexOf(it) } ?: -1
+            when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (order.size > 1 && index >= 0) {
+                    val step = if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                    select(order[(index + step + order.size) % order.size])
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_W -> if (index >= 0) { closeTab(order[index]); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(STATE_ORDER, ArrayList(order))
+        outState.putString(STATE_SELECTED, selectedId)
+    }
+
+    override fun onDestroy() {
+        TabHosts.unregister(this)
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_DETACHED_FROM = "detached_from_tab"
+        const val EXTRA_SELECT_TAB = "select_tab"
+        private const val STATE_ORDER = "tab_order"
+        private const val STATE_SELECTED = "tab_selected"
+    }
+}
+
+/** The open windows of this process, so tabs can be found, selected and moved across windows. */
+object TabHosts {
+    private val hosts = mutableListOf<WeakReference<WorkspaceHostActivity>>()
+    private val listeners = mutableSetOf<() -> Unit>()
+
+    fun register(host: WorkspaceHostActivity) { hosts += WeakReference(host) }
+    fun unregister(host: WorkspaceHostActivity) { hosts.removeAll { it.get() == null || it.get() === host }; changed() }
+
+    fun all(): List<WorkspaceHostActivity> = hosts.mapNotNull { it.get() }.filter { !it.isDestroyed }
+
+    fun hostOf(tabId: String) = all().firstOrNull { host -> host.tabs.any { it.tabId == tabId } }
+
+    fun closeTab(tabId: String) { hostOf(tabId)?.closeTab(tabId) }
+
+    /** Shows a tab wherever it lives; false when it no longer exists. */
+    fun focus(tabId: String): Boolean {
+        val host = hostOf(tabId) ?: return false
+        host.bringToFront(tabId)
+        return true
+    }
+
+    /** Moves a tab into [target]: it reloads there, and its old copy closes. */
+    fun move(tabId: String, target: WorkspaceHostActivity, index: Int? = null) {
+        val source = hostOf(tabId) ?: return
+        if (source === target) { index?.let { target.moveTab(tabId, it) }; return }
+        val spec = source.tabs.first { it.tabId == tabId }.spec
+        val id = target.addTab(spec)
+        index?.let { target.moveTab(id, it) }
+        source.closeTab(tabId)
+    }
+
+    fun addListener(listener: () -> Unit) { listeners += listener }
+    fun removeListener(listener: () -> Unit) { listeners -= listener }
+    fun changed() { listeners.toList().forEach { it() } }
+}
