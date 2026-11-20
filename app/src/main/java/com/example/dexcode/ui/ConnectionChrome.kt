@@ -44,9 +44,19 @@ class ConnectionChrome(
      * Draws the band behind [root] and pads it for the system bars. [headerDp] is the height of the
      * title row the picture stays sharp behind; it then fades out over [fadeDp].
      */
-    fun install(root: View, padding: Int, headerDp: Int, fadeDp: Int = 96) {
+    fun install(root: View, padding: Int, headerDp: Int, fadeDp: Int = 96, header: View? = null) {
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+        val caption = header?.let { CaptionHeader(root, it, padding) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            if (caption != null) {
+                // The header row sits where the editor's does (in the caption bar on DeX), so switching
+                // tabs never moves the tabs.
+                val bottom = caption.apply(insets)
+                val solid = if (hasImage) bottom else 0
+                view.background = BackdropFadeDrawable(image, connection.backdropDim, tint, surface.background,
+                    solid + activity.dp(fadeDp) + if (hasImage) 0 else bottom, solid)
+                return@setOnApplyWindowInsetsListener WindowInsetsCompat.CONSUMED
+            }
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             view.setPadding(padding + bars.left, padding + bars.top, padding + bars.right, padding + maxOf(bars.bottom, ime.bottom))

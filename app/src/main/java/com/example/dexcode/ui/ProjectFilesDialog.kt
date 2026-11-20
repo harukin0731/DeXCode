@@ -225,33 +225,42 @@ class ProjectFilesDialog(
                 clipToOutline = true
             }
             setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(12))
-            addView(LinearLayout(activity).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = activity.dp(56)
+        }
+        // As a tab in a wide window the title row is the window's tab row: as tall as the editor's
+        // header and in the same place, with the tabs in place of the title.
+        val tabRow = chrome != null && titleAccessory != null
+        val titleRow = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            if (!tabRow) minimumHeight = activity.dp(56)
+            chrome?.let {
+                val size = if (tabRow) 28 else 36
+                addView(ImageView(activity).apply { setImageDrawable(it.icon(size)) },
+                    LinearLayout.LayoutParams(activity.dp(size), activity.dp(size)).apply {
+                        marginStart = activity.dp(4); marginEnd = activity.dp(if (tabRow) 6 else 12)
+                    })
+            }
+            if (!tabRow) addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(colors.label(activity.getString(R.string.project_files), 20f).apply {
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    chrome?.let { setTextColor(it.ink) }
+                })
                 chrome?.let {
-                    addView(ImageView(activity).apply { setImageDrawable(it.icon(36)) },
-                        LinearLayout.LayoutParams(activity.dp(36), activity.dp(36)).apply { marginStart = activity.dp(4); marginEnd = activity.dp(12) })
-                }
-                addView(LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(colors.label(activity.getString(R.string.project_files), 20f).apply {
-                        setTypeface(null, Typeface.BOLD)
+                    addView(colors.label(it.connection.name + " · " + it.connection.sshUsername + "@" + it.connection.sshHost, 12f, secondary = true).apply {
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        chrome?.let { setTextColor(it.ink) }
+                        setTextColor(it.muted)
                     })
-                    chrome?.let {
-                        addView(colors.label(it.connection.name + " · " + it.connection.sshUsername + "@" + it.connection.sshHost, 12f, secondary = true).apply {
-                            maxLines = 1
-                            ellipsize = TextUtils.TruncateAt.END
-                            setTextColor(it.muted)
-                        })
-                    }
-                }, if (titleAccessory == null) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
-                titleAccessory?.let { addView(it, LinearLayout.LayoutParams(0, activity.dp(44), 1f).apply { marginStart = activity.dp(12) }) }
-                addView(refresh)
-                addView(close)
-            })
+                }
+            }, if (titleAccessory == null) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
+            titleAccessory?.let { addView(it, LinearLayout.LayoutParams(0, activity.dp(44), 1f).apply { if (!tabRow) marginStart = activity.dp(12) }) }
+            addView(refresh)
+            addView(close)
+        }
+        content.apply {
+            addView(titleRow, LinearLayout.LayoutParams(-1, -2))
             addView(progress, LinearLayout.LayoutParams(-1, activity.dp(3)))
             addView(tabs)
             addView(status)
@@ -277,7 +286,7 @@ class ProjectFilesDialog(
         }
         refreshPaneLayout = ::updateLayout
         present(content)
-        chrome?.install(content, activity.dp(12), headerDp = 56)
+        chrome?.install(content, activity.dp(12), headerDp = 56, header = titleRow.takeIf { tabRow })
         attached = true
         updateLayout()
         reload()

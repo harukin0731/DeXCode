@@ -43,7 +43,7 @@ import kotlin.math.abs
  * middle-click or its menu (right-click / long-press), reordered or moved to another window by
  * dragging it onto that window's strip, and dragged anywhere else to open it in a new window.
  */
-class TabStrip(private val host: WorkspaceHostActivity) {
+class TabStrip(private val host: WorkspaceHostActivity, private val showAdd: Boolean = true) {
     class Style(val dark: Boolean, val ink: Int, val muted: Int, val raised: Int, val line: Int, val onImage: Boolean)
 
     val view = LinearLayout(host).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -68,6 +68,16 @@ class TabStrip(private val host: WorkspaceHostActivity) {
         signature = next
         view.removeAllViews()
         own.forEach { window -> view.addView(chip(window, own, saved, style, icon, ownWindow = true, groupSize = 1), chipParams()) }
+        if (showAdd) view.addView(ImageView(host).apply {
+            setImageDrawable(HeaderIconDrawable(HeaderIcon.ADD, if (style.onImage) Color.WHITE else style.ink, dp(18)))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = host.getString(R.string.tab_new); tooltipText = "${contentDescription} (Ctrl+Alt+T)"
+            background = RippleDrawable(ColorStateList.valueOf(0x337faaff), null, GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(Color.WHITE)
+            })
+            isFocusable = true
+            setOnClickListener { host.newTab() }
+        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(2) })
         if (others.isNotEmpty()) {
             view.addView(View(host).apply { setBackgroundColor(if (style.onImage) Color.argb(90, 255, 255, 255) else style.line) },
                 LinearLayout.LayoutParams(dp(1), dp(24)).apply { leftMargin = dp(6); rightMargin = dp(6) })
@@ -89,6 +99,7 @@ class TabStrip(private val host: WorkspaceHostActivity) {
     private fun firstLine(window: RuntimeWindow, owner: Connection?) = when (TabKind.forType(window.type)) {
         TabKind.TERMINAL -> host.getString(R.string.tab_terminal)
         TabKind.FILES -> host.getString(R.string.tab_files)
+        TabKind.NEW_TAB -> host.getString(R.string.tab_new)
         else -> owner?.let(ConnectionAppearance::folderLabel) ?: window.title
     }
 
@@ -100,7 +111,8 @@ class TabStrip(private val host: WorkspaceHostActivity) {
         val duplicates = ownWindow && group.count { firstLine(it, it.connectionId?.let(saved::get)) == folder } > 1
         val first = folder + if (duplicates) " · ${group.indexOf(window) + 1}" else ""
         val secondary = if (style.onImage) Color.argb(210, 255, 255, 255) else style.muted
-        val subtitle = window.title + if (groupSize > 1) " · +${groupSize - 1}" else ""
+        val title = if (TabKind.forType(window.type) == TabKind.NEW_TAB) host.getString(R.string.tab_new_hint) else window.title
+        val subtitle = title + if (groupSize > 1) " · +${groupSize - 1}" else ""
         val state = HeaderStatus.classify(window.phase)
         val label = TextView(host).apply {
             text = SpannableStringBuilder(first).apply {

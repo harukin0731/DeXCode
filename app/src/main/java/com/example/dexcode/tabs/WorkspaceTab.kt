@@ -37,7 +37,8 @@ abstract class WorkspaceTab : Fragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val title = ConnectionStore(requireContext()).get(connectionId)?.name ?: spec.kind.windowType
+        val title = if (spec.kind == TabKind.NEW_TAB) getString(com.example.dexcode.R.string.tab_new)
+            else ConnectionStore(requireContext()).get(connectionId)?.name ?: spec.kind.windowType
         RuntimeState.store.putWindow(RuntimeWindow(tabId, requireActivity().taskId, title, spec.kind.windowType, connectionId))
         // Back closes only this tab, never the whole window with its other tabs. Subclasses register
         // their own handlers after this one (page history, popups), which take precedence.
@@ -87,6 +88,7 @@ abstract class WorkspaceTab : Fragment() {
             TabKind.SSH_EDITOR -> com.example.dexcode.SshCodeTab()
             TabKind.TERMINAL -> com.example.dexcode.TerminalTab()
             TabKind.FILES -> com.example.dexcode.FilesTab()
+            TabKind.NEW_TAB -> com.example.dexcode.NewTabTab()
         }.apply { arguments = spec.toBundle().apply { putString(ARG_TAB_ID, id) } }
     }
 }

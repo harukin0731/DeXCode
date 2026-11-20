@@ -398,6 +398,11 @@
     <string name="tab_add_editor">VS Code</string>
     <string name="tab_add_this_connection">この接続</string>
     <string name="tab_add_other_connection">ほかの接続</string>
+    <string name="tab_new">新しいタブ</string>
+    <string name="tab_new_hint">開くものを選択</string>
+    <string name="tab_new_search">接続を検索</string>
+    <string name="tab_new_empty">接続先がまだありません。「接続」から追加できます。</string>
+    <string name="tab_new_no_match">一致する接続はありません</string>
     <string name="shortcuts_group_tabs">タブとウィンドウ</string>
     <string name="shortcut_tab_switch">前 / 次のタブ</string>
     <string name="shortcut_tab_close">タブを閉じる</string>

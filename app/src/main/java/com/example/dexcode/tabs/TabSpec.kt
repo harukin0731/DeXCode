@@ -14,7 +14,9 @@ enum class TabKind(val windowType: String) {
     WEB_EDITOR("Web editor"),
     SSH_EDITOR("SSH workspace"),
     TERMINAL("SSH terminal"),
-    FILES("Project files");
+    FILES("Project files"),
+    /** The speed dial "+" opens: it turns into whatever is picked on it. */
+    NEW_TAB("New tab");
 
     val editor get() = this == WEB_EDITOR || this == SSH_EDITOR
 
@@ -40,6 +42,7 @@ data class TabSpec(val kind: TabKind, val connectionId: String, val extras: Bund
         TabKind.SSH_EDITOR -> SshCodeActivity::class.java
         TabKind.TERMINAL -> TerminalActivity::class.java
         TabKind.FILES -> ProjectFilesActivity::class.java
+        TabKind.NEW_TAB -> com.example.dexcode.NewTabActivity::class.java
     }
 
     /** A new DeX window whose only tab is this one. */
@@ -51,6 +54,11 @@ data class TabSpec(val kind: TabKind, val connectionId: String, val extras: Bund
     companion object {
         private const val ARG_KIND = "tab_kind"
         private const val ARG_EXTRAS = "tab_extras"
+        /** On a new tab: the connection of the tab it was opened from, offered first. */
+        const val EXTRA_ORIGIN = "new_tab_origin"
+
+        /** A speed-dial tab; [origin] is the connection the user was working with, if any. */
+        fun newTab(origin: String? = null) = TabSpec(TabKind.NEW_TAB, "", Bundle().apply { origin?.let { putString(EXTRA_ORIGIN, it) } })
 
         fun fromBundle(bundle: Bundle): TabSpec? {
             val kind = bundle.getString(ARG_KIND)?.let { runCatching { TabKind.valueOf(it) }.getOrNull() } ?: return null
@@ -60,7 +68,7 @@ data class TabSpec(val kind: TabKind, val connectionId: String, val extras: Bund
 
         /** The spec a host window was launched with; host bookkeeping extras are not part of it. */
         fun fromIntent(intent: Intent, kind: TabKind): TabSpec? {
-            val id = intent.getStringExtra(CodeActivity.EXTRA_CONNECTION_ID) ?: return null
+            val id = intent.getStringExtra(CodeActivity.EXTRA_CONNECTION_ID) ?: if (kind == TabKind.NEW_TAB) "" else return null
             val extras = Bundle(intent.extras ?: Bundle()).apply {
                 remove(CodeActivity.EXTRA_CONNECTION_ID)
                 remove(WorkspaceHostActivity.EXTRA_DETACHED_FROM)

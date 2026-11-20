@@ -166,7 +166,6 @@ class TerminalTab : WorkspaceTab() {
         tabScroll = HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(strip.view) }
         val header = LinearLayout(act).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(52)
             setPadding(dp(6), 0, dp(4), 0)
             addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
             addView(tabScroll, LinearLayout.LayoutParams(0, dp(44), 1f))
@@ -183,7 +182,7 @@ class TerminalTab : WorkspaceTab() {
             addView(header, LinearLayout.LayoutParams(-1, -2))
             addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        chrome.install(root, dp(6), headerDp = 52, fadeDp = 140)
+        chrome.install(root, dp(6), headerDp = 48, fadeDp = 140, header = header)
         updateHeaderWidth()
     }
 
@@ -220,9 +219,10 @@ class TerminalTab : WorkspaceTab() {
         menu.add(0, 1, 0, R.string.home_open_files)
         menu.add(0, 2, 1, R.string.terminal_open_editor)
         menu.add(0, 3, 2, R.string.shortcuts_title)
-        if (act.tabs.size > 1) menu.add(0, 4, 3, R.string.tab_close)
+        menu.add(0, 5, 3, R.string.tab_new)
+        if (act.tabs.size > 1) menu.add(0, 4, 4, R.string.tab_close)
         setOnMenuItemClickListener {
-            when (it.itemId) { 1 -> openFiles(); 2 -> openEditor(); 3 -> ShortcutHelp.terminal(act, surface); else -> finish() }
+            when (it.itemId) { 1 -> openFiles(); 2 -> openEditor(); 3 -> ShortcutHelp.terminal(act, surface); 5 -> act.newTab(); else -> finish() }
             true
         }
     }.show()

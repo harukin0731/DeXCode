@@ -129,14 +129,23 @@ class FilesTab : WorkspaceTab() {
         strip = null
         val status = colors.label(getString(R.string.files_working))
         val retry = colors.retryButton(getString(R.string.retry)) { connect() }.apply { visibility = View.GONE }
+        // Wide windows keep their tabs while connecting (or after a failure), in the editor header's place.
+        val heading = stripView()?.let { tabs ->
+            LinearLayout(act).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(android.widget.ImageView(act).apply { setImageDrawable(chrome.icon(28)) }, LinearLayout.LayoutParams(act.dp(28), act.dp(28)).apply { marginStart = act.dp(4); marginEnd = act.dp(6) })
+                addView(tabs, LinearLayout.LayoutParams(0, act.dp(44), 1f))
+            }
+        } ?: colors.label(label, 20f).apply { setTextColor(chrome.ink); gravity = Gravity.CENTER_VERTICAL }
         val loading = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            addView(colors.label(label, 20f).apply { setTextColor(chrome.ink); minHeight = act.dp(56); gravity = Gravity.CENTER_VERTICAL })
+            addView(heading, LinearLayout.LayoutParams(-1, act.dp(48)))
             addView(status)
             addView(retry, LinearLayout.LayoutParams(-2, -2).apply { topMargin = act.dp(16) })
         }
         show(loading)
-        chrome.install(loading, act.dp(20), headerDp = 56)
+        chrome.install(loading, act.dp(12), headerDp = 48, header = heading)
+        renderStrip()
         val prompts = SshPrompts(act, connection.id)
         val session = SshSessionManager(act.applicationContext, connection, object : SshSessionManager.Interaction {
             override fun status(message: String) { runOnUiThread { status.text = message } }

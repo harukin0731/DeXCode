@@ -70,6 +70,22 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
         return id
     }
 
+    /** "+": a speed-dial tab after the current one, offering the current tab's connection first. */
+    fun newTab(): String {
+        val origin = tabs.firstOrNull { it.tabId == selectedId }?.connectionId?.takeIf { it.isNotEmpty() }
+        val at = selectedId?.let { order.indexOf(it) + 1 } ?: order.size
+        return addTab(TabSpec.newTab(origin)).also { moveTab(it, at) }
+    }
+
+    /** Turns tab [id] (a new tab) into [spec] in the same place. */
+    fun replaceTab(id: String, spec: TabSpec) {
+        val at = order.indexOf(id)
+        if (at < 0) return
+        val next = addTab(spec)
+        moveTab(next, at)
+        closeTab(id)
+    }
+
     fun select(id: String) {
         val target = supportFragmentManager.findFragmentByTag(id) as? WorkspaceTab ?: return
         supportFragmentManager.beginTransaction().apply {
@@ -138,6 +154,7 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
                     return true
                 }
                 android.view.KeyEvent.KEYCODE_W -> if (index >= 0) { closeTab(order[index]); return true }
+                android.view.KeyEvent.KEYCODE_T -> { newTab(); return true }
             }
         }
         return super.dispatchKeyEvent(event)

@@ -89,7 +89,7 @@ class WorkspaceHeader(
     private val ink get() = palette.ink
     private val surface get() = palette.chrome
     private val accent get() = palette.accent
-    private val strip = com.example.dexcode.ui.TabStrip(activity as com.example.dexcode.tabs.WorkspaceHostActivity)
+    private val strip = com.example.dexcode.ui.TabStrip(activity as com.example.dexcode.tabs.WorkspaceHostActivity, showAdd = false)
     private val tabs get() = strip.view
     private val ownId get() = tab.tabId
     /** "● Connected | ⇄ 2" chip; a dot only in narrow windows. Opens the status panel. */
@@ -178,7 +178,7 @@ class WorkspaceHeader(
         workspaces.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
         chooser = iconButton(HeaderIcon.WORKSPACES, activity.getString(R.string.header_all_workspaces)) { showWorkspaces() }
         workspaces.addView(chooser, LinearLayout.LayoutParams(activity.dp(28), activity.dp(36)))
-        add = iconButton(HeaderIcon.ADD, activity.getString(R.string.tab_add)) { showAddMenu() }
+        add = iconButton(HeaderIcon.ADD, activity.getString(R.string.tab_new) + " (Ctrl+Alt+T)") { tab.host.newTab() }
         workspaces.addView(add, LinearLayout.LayoutParams(activity.dp(32), activity.dp(36)))
         val navigation = cluster()
         for (icon in listOf(HeaderIcon.BACK, HeaderIcon.FORWARD)) navigation.addView(mirroredButton(icon), LinearLayout.LayoutParams(activity.dp(36), activity.dp(36)))
@@ -521,36 +521,7 @@ class WorkspaceHeader(
     }
 
     private fun newWindow() {
-        val id = connectionId ?: return connections()
-        activity.startActivity(com.example.dexcode.tabs.TabSpec(tab.spec.kind, id).windowIntent(activity))
-    }
-
-    /** "+": a tab in this window (this connection's editor, terminal or files, or another connection), or a new window. */
-    private fun showAddMenu() {
-        fun addTab(kind: com.example.dexcode.tabs.TabKind, id: String) = tab.host.addTab(com.example.dexcode.tabs.TabSpec(kind, id))
-        fun editorKind(target: Connection) = if (target.kind == com.example.dexcode.data.Kind.SSH) com.example.dexcode.tabs.TabKind.SSH_EDITOR else com.example.dexcode.tabs.TabKind.WEB_EDITOR
-        val own = connection
-        val here = buildList {
-            if (own != null) {
-                add(WorkspaceMenu.Action(activity.getString(R.string.tab_add_editor), HeaderIcon.WINDOW, own.name) { addTab(editorKind(own), own.id) })
-                if (own.kind == com.example.dexcode.data.Kind.SSH) {
-                    add(WorkspaceMenu.Action(activity.getString(R.string.tab_terminal), HeaderIcon.TERMINAL, own.name) { addTab(com.example.dexcode.tabs.TabKind.TERMINAL, own.id) })
-                    add(WorkspaceMenu.Action(activity.getString(R.string.tab_files), HeaderIcon.FOLDER, own.name) { addTab(com.example.dexcode.tabs.TabKind.FILES, own.id) })
-                }
-            }
-        }
-        val others = connectionStore.getAll().filter { it.id != own?.id }.sortedByDescending { it.lastUsedAt }.map { target ->
-            WorkspaceMenu.Action(target.name, HeaderIcon.CONNECTIONS, ConnectionAppearance.folderLabel(target)) { addTab(editorKind(target), target.id) }
-        }
-        openPopups++
-        WorkspaceMenu(activity, dark).show(add, root.width, root.height - root.paddingTop - root.paddingBottom - toolbar.height,
-            activity.getString(R.string.tab_add), own?.name.orEmpty(),
-            listOf(WorkspaceMenu.Action(activity.getString(R.string.new_window), HeaderIcon.ADD) { newWindow() },
-                WorkspaceMenu.Action(activity.getString(R.string.connections), HeaderIcon.CONNECTIONS) { connections() }),
-            listOfNotNull(
-                here.takeIf { it.isNotEmpty() }?.let { WorkspaceMenu.Section(activity.getString(R.string.tab_add_this_connection), it) },
-                others.takeIf { it.isNotEmpty() }?.let { WorkspaceMenu.Section(activity.getString(R.string.tab_add_other_connection), it) },
-            )) { openPopups = (openPopups - 1).coerceAtLeast(0) }
+        activity.startActivity(com.example.dexcode.tabs.TabSpec.newTab(connectionId).windowIntent(activity))
     }
 
     private fun showWorkspaces() {
@@ -618,6 +589,7 @@ class WorkspaceHeader(
         val windowItems = buildList {
             if (!currentSizing.showHome) add(menuAction(R.string.connections, HeaderIcon.CONNECTIONS) { connections() })
             if (!currentSizing.showAdd) add(menuAction(R.string.new_window, HeaderIcon.ADD) { newWindow() })
+            if (!currentSizing.showAdd) add(menuAction(R.string.tab_new, HeaderIcon.ADD) { tab.host.newTab() })
             connection?.takeIf { it.kind == com.example.dexcode.data.Kind.SSH }?.let { ssh ->
                 add(menuAction(R.string.terminal_label, HeaderIcon.TERMINAL) { com.example.dexcode.TerminalActivity.open(activity, ssh.id) })
             }
