@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -99,21 +102,57 @@ class LauncherDecorDrawable(
             else -> {
                 // Pattern, solid, or an image mode whose picture is missing.
                 canvas.drawColor(accent)
-                if (decor.mode != LauncherDecor.Mode.SOLID) {
-                    val step = 18f * density
-                    paint.color = Color.argb(56, 255, 255, 255)
-                    var y = b.top + 4f * density
-                    while (y < b.bottom) {
-                        var x = b.left + 4f * density
-                        while (x < b.right) { canvas.drawCircle(x, y, 1.6f * density, paint); x += step }
-                        y += step
-                    }
-                    paint.color = Color.argb(20, 255, 255, 255)
-                    canvas.drawCircle(b.right - 50f * density, b.top + 40f * density, 120f * density, paint)
-                }
+                if (decor.mode != LauncherDecor.Mode.SOLID) drawPattern(canvas, b, accent)
             }
         }
         canvas.restore()
+    }
+
+    /**
+     * A diagonal sweep from the color to a deeper, hue-shifted tone, two soft glows, a dot grid that
+     * fades in toward the right, and a large ">_" watermark at the right edge. Bars only 72dp tall
+     * get the same look as the phone hero because every size is relative to the bounds.
+     */
+    private fun drawPattern(canvas: Canvas, b: Rect, accent: Int) {
+        val hsv = FloatArray(3).also { Color.colorToHSV(accent, it) }
+        val deep = Color.HSVToColor(floatArrayOf((hsv[0] + 28f) % 360f, minOf(1f, hsv[1] * 1.1f), hsv[2] * .62f))
+        paint.shader = LinearGradient(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(),
+            accent, deep, Shader.TileMode.CLAMP)
+        canvas.drawRect(b, paint)
+        fun glow(x: Float, y: Float, radius: Float, alpha: Int) {
+            paint.shader = RadialGradient(x, y, radius, Color.argb(alpha, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            canvas.drawCircle(x, y, radius, paint)
+        }
+        glow(b.left + b.width() * .18f, b.top.toFloat(), maxOf(b.height() * 1.2f, 140f * density), 46)
+        glow(b.right - 90f * density, b.bottom.toFloat(), maxOf(b.height() * 1.4f, 180f * density), 30)
+        paint.shader = null
+        val step = 18f * density
+        var y = b.top + 4f * density
+        while (y < b.bottom) {
+            var x = b.left + 4f * density
+            while (x < b.right) {
+                val fade = ((x - b.left) / b.width().coerceAtLeast(1)).coerceIn(0f, 1f)
+                paint.color = Color.argb((14 + 50 * fade).toInt(), 255, 255, 255)
+                canvas.drawCircle(x, y, 1.6f * density, paint)
+                x += step
+            }
+            y += step
+        }
+        // The app's ">_" mark, slightly cropped by the right edge; a low bar has no room for it.
+        if (b.height() < 140f * density) return
+        val unit = b.height() * .8f / 48f
+        val left = b.right - 34 * unit
+        val top = b.top + b.height() * .5f - 24 * unit
+        mark.reset()
+        mark.moveTo(left + 14 * unit, top + 14 * unit); mark.lineTo(left + 24 * unit, top + 24 * unit); mark.lineTo(left + 14 * unit, top + 34 * unit)
+        mark.moveTo(left + 28 * unit, top + 34 * unit); mark.lineTo(left + 38 * unit, top + 34 * unit)
+        stroke.strokeWidth = 4.5f * unit
+        canvas.drawPath(mark, stroke)
+    }
+
+    private val mark = Path()
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = Color.argb(26, 255, 255, 255)
     }
 
     override fun setAlpha(alpha: Int) = Unit

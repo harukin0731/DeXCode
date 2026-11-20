@@ -14,6 +14,7 @@ import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsetsController
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -102,6 +103,12 @@ class LauncherScreen(
             isAppearanceLightStatusBars = decor.darkStatusIcons(surface.dark)
             isAppearanceLightNavigationBars = !surface.dark
         }
+        // On DeX the decoration continues behind the window's caption bar instead of under a plain one.
+        if (Build.VERSION.SDK_INT >= 35) {
+            val mask = WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND or WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS
+            activity.window.insetsController?.setSystemBarsAppearance(WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND or
+                if (decor.darkStatusIcons(surface.dark)) WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS else 0, mask)
+        }
         refresh()
         return root
     }
@@ -136,6 +143,22 @@ class LauncherScreen(
         setImageDrawable(HeaderIconDrawable(icon, tint, dp(20)))
         background = RippleDrawable(ColorStateList.valueOf(0x337faaff), null, GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) })
         setOnClickListener { run() }
+    }
+
+    /** The app icon with rounded corners and a hairline ring, so it reads on any decoration. */
+    private fun appIcon() = ImageView(activity).apply {
+        setImageResource(R.drawable.ic_launcher)
+        scaleType = ImageView.ScaleType.FIT_XY
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) =
+                outline.setRoundRect(0, 0, view.width, view.height, view.width * .26f)
+        }
+        clipToOutline = true
+        foreground = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat(); setStroke(dp(1), Color.argb(if (decor.lightInk) 90 else 40, 255, 255, 255))
+        }
+        elevation = dp(2).toFloat()
     }
 
     private fun searchInput(onTop: Boolean) = EditText(activity).apply {
@@ -190,6 +213,7 @@ class LauncherScreen(
         }
         hero.addView(LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
+            addView(appIcon(), LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
             addView(text(activity.getString(R.string.app_name), 28f, heroInk, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
             addView(iconButton(HeaderIcon.THEME, activity.getString(R.string.launcher_decor), heroInk) { editDecor() },
                 LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -218,6 +242,7 @@ class LauncherScreen(
             background = decorDrawable(); elevation = dp(4).toFloat()
             setPadding(dp(20), 0, dp(8), dp(4))
             visibility = View.GONE
+            addView(appIcon(), LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10); bottomMargin = dp(10) })
             addView(stickyTitle, LinearLayout.LayoutParams(0, dp(48), 1f).apply { gravity = Gravity.CENTER_VERTICAL })
             addView(iconButton(HeaderIcon.SEARCH, activity.getString(R.string.home_search), heroInk) {
                 scroll.smoothScrollTo(0, 0); searchField?.requestFocus()
@@ -262,12 +287,13 @@ class LauncherScreen(
             gravity = Gravity.CENTER_VERTICAL
             background = decorDrawable()
             setPadding(dp(20), 0, dp(16), 0)
-            addView(View(activity).apply {
-                background = shape(surface.accentFill, 9)
-            }, LinearLayout.LayoutParams(dp(30), dp(30)))
-            addView(text(activity.getString(R.string.app_name), 19f, heroInk, bold = true).apply { setPadding(dp(10), 0, dp(24), 0) })
+            addView(appIcon(), LinearLayout.LayoutParams(dp(36), dp(36)))
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(24), 0)
+                addView(text(activity.getString(R.string.app_name), 19f, heroInk, bold = true))
+                addView(text("", 12f, heroMuted).also { summaries += it })
+            })
             addView(searchInput(onTop = decor.lightInk), LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(16) })
-            addView(text("", 13f, heroMuted).also { summaries += it }.apply { setPadding(0, 0, dp(12), 0) })
             addView(iconButton(HeaderIcon.THEME, activity.getString(R.string.launcher_decor), heroInk) { editDecor() },
                 LinearLayout.LayoutParams(dp(44), dp(44)))
             val more = iconButton(HeaderIcon.MORE, activity.getString(R.string.launcher_menu), heroInk) {}
