@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_blue">#4F64F5</color>
-    <color name="surface">#F7F7FB</color>
+    <!-- Mirrors AppSurface (light): the single palette for every screen. -->
+    <color name="brand_blue">#255FC3</color>
+    <color name="surface">#F1F5FB</color>
 </resources>

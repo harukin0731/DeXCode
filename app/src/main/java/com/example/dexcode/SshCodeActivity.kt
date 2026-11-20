@@ -186,7 +186,9 @@ class SshCodeActivity : AppCompatActivity() {
                 override fun status(message: String) {
                     runOnUiThread {
                         if (currentGeneration == generation && !isFinishing) status.text = message
-                        if (currentGeneration == generation) RuntimeTracker.phase(this@SshCodeActivity, message)
+                        // Later generations are reconnects; the header shows them as "reconnecting".
+                        if (currentGeneration == generation) RuntimeTracker.phase(this@SshCodeActivity,
+                            if (currentGeneration > 1) com.example.dexcode.ui.HeaderStatus.reconnectingPhase(message) else message)
                     }
                 }
 

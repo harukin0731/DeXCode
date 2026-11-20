@@ -13,7 +13,13 @@ class SettingsExportTest {
         assertEquals("DeXCode.settings", parsed.getString("format"))
         assertEquals(1, parsed.getInt("schemaVersion"))
         val row = parsed.getJSONArray("connections").getJSONObject(0)
-        assertEquals(14, row.length())
+        assertEquals(18, row.length())
+        assertEquals(-1, row.getInt("iconColor"))
+        assertEquals(2, row.getInt("backdropDim"))
+        // Image files never leave the device, so their local versions are not exported.
+        assertFalse(row.has("iconImageVersion"))
+        assertFalse(row.has("backdropVersion"))
+        assertTrue(parsed.getJSONArray("excluded").toString().contains("connectionImages"))
         assertEquals(connection.fixedPortBindings, PortBindings.decode(row.getJSONObject("fixedPortBindings")))
         assertEquals(connection.workspacePath, row.getString("workspacePath"))
         assertEquals(connection.sshKeyUri, row.getString("sshKeyUri"))
@@ -47,5 +53,17 @@ class SettingsExportTest {
         assertEquals("WEB", row.getString("kind"))
         assertEquals("", row.getString("sshKeyUri"))
         assertEquals("https://example.test/?a=1&b=2", row.getString("url"))
+    }
+
+    @Test fun persistenceKeepsAppearanceAndLocalImageVersions() {
+        val styled = Connection("s", "Styled", "", Kind.SSH, iconGlyph = "server", iconText = "HS", iconColor = 3,
+            iconImageVersion = 11L, backdropVersion = 22L, backdropDim = 1)
+        val row = SettingsExport.connectionsJson(listOf(styled)).getJSONObject(0)
+        assertEquals("server", row.getString("iconGlyph"))
+        assertEquals("HS", row.getString("iconText"))
+        assertEquals(3, row.getInt("iconColor"))
+        assertEquals(11L, row.getLong("iconImageVersion"))
+        assertEquals(22L, row.getLong("backdropVersion"))
+        assertEquals(1, row.getInt("backdropDim"))
     }
 }

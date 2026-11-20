@@ -519,6 +519,8 @@ class CodeActivity : AppCompatActivity() {
             // popups loses the OAuth opener/BroadcastChannel and leaves the editor waiting.
             popupExternalOrigins += view
             diagnostics.record("AUTH POPUP RETAINED", url)
+            // The header shows "login required" until this sign-in window closes.
+            RuntimeTracker.phase(this, com.example.dexcode.ui.HeaderStatus.LOGIN_REQUIRED_PHASE)
             return false
         }
         if (!UrlUtils.shouldPromoteEditorPopup(connection.url, url, popupExternalOrigins.contains(view)) ||
@@ -611,6 +613,10 @@ class CodeActivity : AppCompatActivity() {
         webContainer.removeView(holder)
         child.stopLoading()
         child.destroy()
+        if (popupExternalOrigins.isEmpty()) {
+            val own = RuntimeState.store.snapshotWindows().firstOrNull { it.id == RuntimeTracker.id(this) }
+            if (own?.phase == com.example.dexcode.ui.HeaderStatus.LOGIN_REQUIRED_PHASE) RuntimeTracker.phase(this, "Page loaded")
+        }
     }
 
     private fun openNewCodeWindow() {

@@ -13,7 +13,7 @@ object SettingsExport {
         .put("format", "DeXCode.settings")
         .put("schemaVersion", 1)
         .put("exportedAt", exportedAt)
-        .put("connections", connectionsJson(connections))
+        .put("connections", connectionsJson(connections, includeLocalImages = false))
         .put("preferences", JSONObject()
             .put("lastUsedConnectionId", lastUsedId ?: JSONObject.NULL)
             .put("portDeveloperMode", developerMode)
@@ -23,12 +23,23 @@ object SettingsExport {
             .put("terminalSelectionMode", terminalSelectionMode)
             .put("touchControls", touchControls ?: JSONObject.NULL))
         .put("sshKnownHosts", knownHosts)
-        .put("excluded", JSONArray(listOf("savedPasswords", "privateKeyContents", "browserLoginState")))
+        .put("excluded", JSONArray(listOf("savedPasswords", "privateKeyContents", "browserLoginState", "connectionImages")))
         .put("keyReferenceNote", "sshKeyUri is a reference only. Reselect private-key files on another device.")
 
-    fun connectionsJson(connections: List<Connection>): JSONArray = JSONArray().apply {
+    /** Also the persistence format; [includeLocalImages] is false for exports because image files stay on the device. */
+    fun connectionsJson(connections: List<Connection>, includeLocalImages: Boolean = true): JSONArray = JSONArray().apply {
         connections.forEach { connection ->
             put(JSONObject()
+                .put("iconGlyph", connection.iconGlyph)
+                .put("iconText", connection.iconText)
+                .put("iconColor", connection.iconColor)
+                .put("backdropDim", connection.backdropDim)
+                .apply {
+                    if (includeLocalImages) {
+                        put("iconImageVersion", connection.iconImageVersion)
+                        put("backdropVersion", connection.backdropVersion)
+                    }
+                }
                 .put("id", connection.id)
                 .put("name", connection.name)
                 .put("url", connection.url)

@@ -33,6 +33,12 @@ class ConnectionStore(context: Context) {
                             remoteCommandPrefix = item.optString("remoteCommandPrefix"),
                             lastUsedAt = item.optLong("lastUsedAt", 0L),
                             fixedPortBindings = PortBindings.decode(item.optJSONObject("fixedPortBindings")),
+                            iconGlyph = item.optString("iconGlyph"),
+                            iconText = item.optString("iconText"),
+                            iconColor = item.optInt("iconColor", -1),
+                            iconImageVersion = item.optLong("iconImageVersion", 0L),
+                            backdropVersion = item.optLong("backdropVersion", 0L),
+                            backdropDim = item.optInt("backdropDim", 2),
                         ),
                     )
                 }

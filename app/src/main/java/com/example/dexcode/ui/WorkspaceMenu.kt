@@ -23,11 +23,12 @@ class WorkspaceMenu(private val activity: AppCompatActivity, private val dark: B
         val enabled: Boolean = true, val checked: (() -> Boolean)? = null,
         val selected: Boolean = false, val destructive: Boolean = false, val closeOnClick: Boolean = true, val run: () -> Unit)
     data class Section(val title: String, val actions: List<Action>)
-    private val ink = if (dark) Color.rgb(233,237,245) else Color.rgb(30,40,57)
-    private val muted = if (dark) Color.rgb(151,163,183) else Color.rgb(97,111,132)
-    private val surface = if (dark) Color.rgb(28,33,43) else Color.rgb(250,252,255)
-    private val line = if (dark) Color.rgb(53,63,80) else Color.rgb(221,228,238)
-    private val accent = if (dark) Color.rgb(145,187,255) else Color.rgb(40,94,194)
+    private val tokens = AppSurface(activity, dark)
+    private val ink = tokens.ink
+    private val muted = tokens.muted
+    private val surface = tokens.chrome
+    private val line = tokens.line
+    private val accent = tokens.accent
     private fun shape(color: Int, border: Int = Color.TRANSPARENT, radius: Int = 12) = GradientDrawable().apply {
         setColor(color); cornerRadius = activity.dp(radius).toFloat(); setStroke(activity.dp(1),border)
     }
@@ -35,7 +36,7 @@ class WorkspaceMenu(private val activity: AppCompatActivity, private val dark: B
         text=label; textSize=size; setTextColor(color); maxLines=1; ellipsize=TextUtils.TruncateAt.END
     }
     fun show(anchor: View, availableWidth: Int, availableHeight: Int, title: String, subtitle: String,
-             quick: List<Action>, sections: List<Section>) {
+             quick: List<Action>, sections: List<Section>, onDismiss: () -> Unit = {}) {
         val compact=availableHeight<activity.dp(420)
         val content=LinearLayout(activity).apply {
             orientation=LinearLayout.VERTICAL; setPadding(activity.dp(12),activity.dp(12),activity.dp(12),activity.dp(12))
@@ -57,7 +58,7 @@ class WorkspaceMenu(private val activity: AppCompatActivity, private val dark: B
             val tile=LinearLayout(activity).apply {
                 orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL
                 setPadding(activity.dp(12),activity.dp(if(compact)6 else 10),activity.dp(12),activity.dp(if(compact)6 else 10))
-                background=RippleDrawable(ColorStateList.valueOf(0x227faaff),shape(if(dark) Color.rgb(39,50,69) else Color.rgb(232,240,254),radius=10),null)
+                background=RippleDrawable(ColorStateList.valueOf(0x227faaff),shape(tokens.raised,radius=10),null)
                 isEnabled=action.enabled; alpha=if(action.enabled)1f else .4f
                 contentDescription=action.label; tooltipText=action.hint
                 setOnClickListener{activate(action)}
@@ -79,7 +80,7 @@ class WorkspaceMenu(private val activity: AppCompatActivity, private val dark: B
                     background=RippleDrawable(ColorStateList.valueOf(0x227faaff),shape(Color.TRANSPARENT,radius=8),null)
                     contentDescription=action.label; tooltipText=action.hint
                 }
-                val color=if(action.destructive) {if(dark) Color.rgb(255,151,151) else Color.rgb(178,48,59)} else ink
+                val color=if(action.destructive) tokens.danger else ink
                 row.addView(ImageView(activity).apply{setImageDrawable(HeaderIconDrawable(action.icon,if(action.destructive)color else muted,activity.dp(18)))},LinearLayout.LayoutParams(activity.dp(20),activity.dp(20)).apply{rightMargin=activity.dp(10)})
                 row.addView(text(action.label,13f,color),LinearLayout.LayoutParams(0,-2,1f))
                 val suffix=text(if(action.selected)activity.getString(R.string.header_active_workspace) else action.hint.orEmpty(),10f,if(action.selected)accent else muted).apply{maxWidth=popup.width/3;setPadding(activity.dp(8),0,0,0)}
@@ -106,7 +107,7 @@ class WorkspaceMenu(private val activity: AppCompatActivity, private val dark: B
             if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)popup.dismiss()
         }
         activity.lifecycle.addObserver(lifecycleObserver)
-        popup.setOnDismissListener{activity.lifecycle.removeObserver(lifecycleObserver)}
+        popup.setOnDismissListener{activity.lifecycle.removeObserver(lifecycleObserver);onDismiss()}
         popup.showAsDropDown(anchor,0,activity.dp(6),Gravity.END)
     }
 }
