@@ -45,7 +45,7 @@ import com.example.dexcode.ui.ConnectionIcons
 import com.example.dexcode.ui.HeaderIcon
 import com.example.dexcode.ui.HeaderIconDrawable
 import com.example.dexcode.ui.ShortcutHelp
-import com.example.dexcode.ui.TabStrip
+import com.example.dexcode.ui.TabHeader
 import com.example.dexcode.util.dp
 import java.util.concurrent.Executors
 
@@ -67,12 +67,9 @@ class NewTabTab : WorkspaceTab() {
     private lateinit var grid: LinearLayout
     private lateinit var originSection: LinearLayout
     private lateinit var search: android.widget.EditText
-    private lateinit var title: TextView
-    private lateinit var tabScroll: HorizontalScrollView
-    private lateinit var strip: TabStrip
+    private lateinit var header: TabHeader
     private var connections: List<Connection> = emptyList()
     private var columns = 0
-    private val stripUpdate: () -> Unit = { activity?.runOnUiThread { if (isAdded) renderStrip() } }
 
     private val act get() = requireActivity() as WorkspaceHostActivity
     private fun dp(value: Int) = act.dp(value)
@@ -93,27 +90,19 @@ class NewTabTab : WorkspaceTab() {
         @Suppress("DEPRECATION")
         act.setTaskDescription(ActivityManager.TaskDescription(label))
         applyWindow()
-        renderStrip()
+        header.render()
         // With a hardware keyboard (DeX) typing filters at once; phones keep the soft keyboard closed.
         if (resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS) search.requestFocus()
     }
 
     override fun onStart() {
         super.onStart()
-        RuntimeState.store.addListener(stripUpdate)
-        TabHosts.addListener(stripUpdate)
-        if (::strip.isInitialized) renderStrip()
+        if (::header.isInitialized) header.start()
     }
 
     override fun onStop() {
-        RuntimeState.store.removeListener(stripUpdate)
-        TabHosts.removeListener(stripUpdate)
+        if (::header.isInitialized) header.stop()
         super.onStop()
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (::strip.isInitialized) updateHeaderWidth(newConfig)
     }
 
     override fun onDestroy() {
@@ -137,17 +126,8 @@ class NewTabTab : WorkspaceTab() {
     // ---------- layout ----------
 
     private fun buildLayout() {
-        strip = TabStrip(act)
-        tabScroll = HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(strip.view) }
-        title = surface.label(getString(R.string.tab_new), 16f).apply { setTypeface(null, Typeface.BOLD); setPadding(dp(10), 0, 0, 0) }
-        val header = LinearLayout(act).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), 0, dp(4), 0)
-            addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(tabScroll, LinearLayout.LayoutParams(0, dp(44), 1f))
-            addView(iconButton(HeaderIcon.KEYBOARD, getString(R.string.shortcuts_title)) { ShortcutHelp.workspace(act, surface) })
-            addView(iconButton(HeaderIcon.CLOSE, getString(R.string.tab_close)) { finish() })
-        }
+        header = TabHeader(this, surface, false, getString(R.string.tab_new))
+        header.setTitle(getString(R.string.tab_new), getString(R.string.tab_new_hint), null)
 
         search = surface.input(getString(R.string.tab_new_search)).apply {
             setCompoundDrawablesRelativeWithIntrinsicBounds(HeaderIconDrawable(HeaderIcon.SEARCH, surface.muted, dp(18)), null, null, null)
@@ -202,31 +182,18 @@ class NewTabTab : WorkspaceTab() {
         }
         root = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(surface.background)
-            addView(header, LinearLayout.LayoutParams(-1, -2))
+            addView(header.view, LinearLayout.LayoutParams(-1, dp(48)))
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
+        // The standard tab window (docs/tab-layout.md); a new tab has no picture, so the band is the header color.
         WindowCompat.setDecorFitsSystemWindows(act.window, false)
-        val caption = com.example.dexcode.ui.CaptionHeader(root, header, dp(6))
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            caption.apply(insets)
+        val caption = com.example.dexcode.ui.CaptionHeader(root, header.view, 0)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val band = caption.apply(insets)
+            view.background = com.example.dexcode.ui.HeaderBandDrawable(null, 0, surface.chrome, surface.background, band)
             WindowInsetsCompat.CONSUMED
         }
-        updateHeaderWidth()
-    }
-
-    private fun updateHeaderWidth(config: Configuration = resources.configuration) {
-        val narrow = config.screenWidthDp < 520
-        title.visibility = if (narrow) View.VISIBLE else View.GONE
-        tabScroll.visibility = if (narrow) View.GONE else View.VISIBLE
-    }
-
-    private fun renderStrip() {
-        if (!::strip.isInitialized) return
-        strip.render(RuntimeState.store.snapshotWindows(), connections.associateBy { it.id },
-            TabStrip.Style(surface.dark, surface.ink, surface.muted, surface.raised, surface.line, false)) { owner, size ->
-            ConnectionIcons.drawable(act, owner, size)
-        }
+        root.background = com.example.dexcode.ui.HeaderBandDrawable(null, 0, surface.chrome, surface.background, dp(48))
     }
 
     // ---------- content ----------
@@ -384,18 +351,6 @@ class NewTabTab : WorkspaceTab() {
         background = RippleDrawable(ColorStateList.valueOf(0x337faaff), surface.shape(surface.card, 20), null)
         isFocusable = true
         setOnClickListener { action() }
-    }
-
-    private fun iconButton(icon: HeaderIcon, label: String, action: () -> Unit) = ImageView(act).apply {
-        setImageDrawable(HeaderIconDrawable(icon, surface.ink, dp(18)))
-        scaleType = ImageView.ScaleType.CENTER
-        contentDescription = label; tooltipText = label
-        background = RippleDrawable(ColorStateList.valueOf(0x337faaff), null, GradientDrawable().apply {
-            shape = GradientDrawable.OVAL; setColor(Color.WHITE)
-        })
-        isFocusable = true
-        setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
     }
 
     private fun hostName(connection: Connection) = when (connection.kind) {

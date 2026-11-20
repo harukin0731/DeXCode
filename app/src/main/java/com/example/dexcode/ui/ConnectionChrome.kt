@@ -41,31 +41,19 @@ class ConnectionChrome(
     fun icon(sizeDp: Int) = ConnectionIconDrawable(ConnectionAppearance.resolve(connection), iconImage, activity.dp(sizeDp))
 
     /**
-     * Draws the band behind [root] and pads it for the system bars. [headerDp] is the height of the
-     * title row the picture stays sharp behind; it then fades out over [fadeDp].
+     * Lays out a tab's window as every tab does (docs/tab-layout.md): [header] in the 48dp band (in the
+     * DeX caption bar where it fits), the picture or header color behind that band only, and the
+     * content color below. [padding] insets the content only; the header row has its own.
      */
-    fun install(root: View, padding: Int, headerDp: Int, fadeDp: Int = 96, header: View? = null) {
+    fun install(root: View, header: View, padding: Int = 0) {
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
-        val caption = header?.let { CaptionHeader(root, it, padding) }
+        val caption = CaptionHeader(root, header, padding)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            if (caption != null) {
-                // The header row sits where the editor's does (in the caption bar on DeX), so switching
-                // tabs never moves the tabs.
-                val bottom = caption.apply(insets)
-                val solid = if (hasImage) bottom else 0
-                view.background = BackdropFadeDrawable(image, connection.backdropDim, tint, surface.background,
-                    solid + activity.dp(fadeDp) + if (hasImage) 0 else bottom, solid)
-                return@setOnApplyWindowInsetsListener WindowInsetsCompat.CONSUMED
-            }
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(padding + bars.left, padding + bars.top, padding + bars.right, padding + maxOf(bars.bottom, ime.bottom))
-            val solid = if (hasImage) bars.top + padding + activity.dp(headerDp) else 0
-            view.background = BackdropFadeDrawable(image, connection.backdropDim, tint, surface.background,
-                solid + activity.dp(fadeDp) + if (hasImage) 0 else bars.top + activity.dp(headerDp), solid)
+            val band = caption.apply(insets)
+            view.background = HeaderBandDrawable(image, connection.backdropDim, surface.chrome, surface.background, band)
             WindowInsetsCompat.CONSUMED
         }
-        root.background = BackdropFadeDrawable(image, connection.backdropDim, tint, surface.background, activity.dp(headerDp + fadeDp))
+        root.background = HeaderBandDrawable(image, connection.backdropDim, surface.chrome, surface.background, activity.dp(48))
         applyWindow()
         ViewCompat.requestApplyInsets(root)
     }

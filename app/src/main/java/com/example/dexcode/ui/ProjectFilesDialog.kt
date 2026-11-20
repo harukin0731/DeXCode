@@ -38,8 +38,6 @@ class ProjectFilesDialog(
     // Shows the finished screen (a tab puts it in its container) and closes it.
     private val present: (View) -> Unit = { activity.setContentView(it) },
     private val onClose: () -> Unit = { activity.finish() },
-    // Optional widget placed in the title row (the window's tab strip).
-    private val titleAccessory: View? = null,
 ) {
     private data class Entry(val name: String, val directory: Boolean, val uri: Uri? = null)
 
@@ -60,26 +58,38 @@ class ProjectFilesDialog(
         visibility = View.INVISIBLE
         indeterminateTintList = android.content.res.ColorStateList.valueOf(colors.accent)
     }
-    private val refresh = iconButton(HeaderIcon.RELOAD, R.string.files_refresh, chrome?.accent) { reload() }
     private val folder = iconButton(HeaderIcon.FOLDER, R.string.files_choose) { chooseFolder() }
-    private val close = iconButton(HeaderIcon.CLOSE, android.R.string.cancel, chrome?.accent) { dismiss() }
     private var busy = false
     private var remoteLoaded = false
     private var attached = false
     private var showPhone = false
     private var refreshPaneLayout: () -> Unit = {}
 
-    private fun iconButton(glyph: HeaderIcon, label: Int, onBand: Int? = null, action: () -> Unit) = ImageView(activity).apply {
-        setImageDrawable(HeaderIconDrawable(glyph, onBand ?: colors.accent, activity.dp(21)))
+    /** Toolbar buttons follow the header's: 36dp, 18dp icon in the ink color (docs/tab-layout.md). */
+    private fun iconButton(glyph: HeaderIcon, label: Int, action: () -> Unit) = ImageView(activity).apply {
+        setImageDrawable(HeaderIconDrawable(glyph, colors.ink, activity.dp(18)))
         scaleType = ImageView.ScaleType.CENTER
-        background = if (onBand != null) android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x337faaff), null,
-            colors.shape(Color.WHITE, 24, false)) else colors.ripple(colors.background)
+        background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x337faaff), null,
+            colors.shape(Color.WHITE, 8, false))
         contentDescription = activity.getString(label)
         tooltipText = contentDescription
         isFocusable = true
         setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(activity.dp(48), activity.dp(48))
+        layoutParams = LinearLayout.LayoutParams(activity.dp(36), activity.dp(36))
     }
+
+    private fun line(vertical: Boolean = false) = View(activity).apply {
+        setBackgroundColor(colors.line)
+        layoutParams = if (vertical) LinearLayout.LayoutParams(activity.dp(1), -1) else LinearLayout.LayoutParams(-1, activity.dp(1))
+    }
+
+    private val surfaceSelected get() = colors.selected
+
+    /** A flat list row background: transparent, or the selection color; ripple on press. */
+    private fun rowBackground(active: Boolean) = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(0x337faaff),
+        android.graphics.drawable.GradientDrawable().apply { setColor(if (active) surfaceSelected else Color.TRANSPARENT) },
+        android.graphics.drawable.ColorDrawable(Color.WHITE))
 
     private inner class Pane(title: Int, action: Int, private val server: Boolean, click: () -> Unit) {
         val label = colors.label("", 12f, secondary = true).apply {
@@ -92,29 +102,38 @@ class ProjectFilesDialog(
         val list = ListView(activity).apply {
             divider = null
             clipToPadding = false
-            setPadding(activity.dp(4), 0, activity.dp(4), 0)
+            setPadding(0, activity.dp(4), 0, activity.dp(4))
         }
-        val transfer = colors.button(activity.getString(action), primary = true, action = click)
+        val transfer = colors.button(activity.getString(action), primary = true, action = click).apply {
+            minimumHeight = activity.dp(36); minHeight = activity.dp(36)
+        }
         val selectionActions = LinearLayout(activity).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(transfer, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(menu)
-        }
-        val view = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = colors.shape()
-            setPadding(activity.dp(8), activity.dp(6), activity.dp(8), activity.dp(8))
+            addView(line())
             addView(LinearLayout(activity).apply {
                 gravity = Gravity.CENTER_VERTICAL
+                setPadding(activity.dp(8), activity.dp(6), activity.dp(4), activity.dp(6))
+                addView(transfer, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = activity.dp(4) })
+                addView(menu)
+            })
+        }
+        /** A flat pane: a 44dp toolbar over a hairline, the list, and the selection bar (docs/tab-layout.md). */
+        val view = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(LinearLayout(activity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(activity.dp(4), 0, activity.dp(4), 0)
                 addView(upButton)
                 addView(LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(colors.label(activity.getString(title), 15f).apply { setTypeface(null, Typeface.BOLD) })
-                    addView(label)
+                    setPadding(activity.dp(6), 0, activity.dp(6), 0)
+                    addView(colors.label(activity.getString(title), 13f).apply { setTypeface(null, Typeface.BOLD) })
+                    addView(label.apply { textSize = 11f })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 if (!server) addView(folder)
                 addView(pasteButton)
-            })
+            }, LinearLayout.LayoutParams(-1, activity.dp(44)))
+            addView(line())
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(selectionActions)
         }
@@ -148,28 +167,28 @@ class ProjectFilesDialog(
                     val active = entry == selected
                     val row = (convertView as? LinearLayout) ?: LinearLayout(activity).apply {
                         gravity = Gravity.CENTER_VERTICAL
-                        minimumHeight = activity.dp(54)
-                        setPadding(activity.dp(8), activity.dp(4), activity.dp(8), activity.dp(4))
+                        minimumHeight = activity.dp(44)
+                        setPadding(activity.dp(12), activity.dp(2), activity.dp(12), activity.dp(2))
                         addView(ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER },
-                            LinearLayout.LayoutParams(activity.dp(36), activity.dp(36)))
+                            LinearLayout.LayoutParams(activity.dp(28), activity.dp(28)))
                         addView(LinearLayout(activity).apply {
                             orientation = LinearLayout.VERTICAL
                             setPadding(activity.dp(10), 0, 0, 0)
-                            addView(colors.label("", 14f).apply {
+                            addView(colors.label("", 13f).apply {
                                 maxLines = 1
                                 ellipsize = TextUtils.TruncateAt.MIDDLE
                             })
                             addView(colors.label("", 11f, secondary = true))
                         }, LinearLayout.LayoutParams(0, -2, 1f))
                     }
-                    row.background = colors.ripple(if (active) colors.line else colors.card)
+                    row.background = rowBackground(active)
                     row.isSelected = active
                     val (badge, tint) = typeBadge(entry)
                     (row.getChildAt(0) as ImageView).apply {
-                        background = colors.shape(android.graphics.Color.argb(55, Color.red(tint), Color.green(tint), Color.blue(tint)), 10, false)
+                        background = colors.shape(android.graphics.Color.argb(55, Color.red(tint), Color.green(tint), Color.blue(tint)), 8, false)
                         setImageDrawable(HeaderIconDrawable(
                             if (entry.directory) HeaderIcon.FOLDER else HeaderIcon.FILE,
-                            tint, activity.dp(20),
+                            tint, activity.dp(16),
                         ))
                     }
                     val details = row.getChildAt(1) as LinearLayout
@@ -207,15 +226,23 @@ class ProjectFilesDialog(
     private val remote = Pane(R.string.files_remote, R.string.files_download, true) { download() }
     private val local = Pane(R.string.files_local, R.string.files_upload, false) { upload() }
 
+    /**
+     * Shows the two panes under the tab's header: flat, side by side with a hairline between them
+     * on wide windows, one at a time behind a segmented switch on phones (docs/tab-layout.md).
+     */
     fun show() {
+        val divider = line(vertical = true)
         val panes = LinearLayout(activity).apply {
             addView(remote.view, LinearLayout.LayoutParams(0, -1, 1f))
-            addView(local.view, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = activity.dp(10) })
+            addView(divider)
+            addView(local.view, LinearLayout.LayoutParams(0, -1, 1f))
         }
-        val remoteTab = colors.button(activity.getString(R.string.files_remote)) { showPhone = false; panes.requestLayout() }
-        val localTab = colors.button(activity.getString(R.string.files_local)) { showPhone = true; panes.requestLayout() }
+        val remoteTab = colors.button(activity.getString(R.string.files_remote)) { }
+        val localTab = colors.button(activity.getString(R.string.files_local)) { }
+        listOf(remoteTab, localTab).forEach { it.minimumHeight = activity.dp(36); it.minHeight = activity.dp(36) }
         val tabs = LinearLayout(activity).apply {
-            addView(remoteTab, LinearLayout.LayoutParams(0, -2, 1f))
+            setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(4))
+            addView(remoteTab, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = activity.dp(4) })
             addView(localTab, LinearLayout.LayoutParams(0, -2, 1f))
         }
         val content = LinearLayout(activity).apply {
@@ -224,58 +251,20 @@ class ProjectFilesDialog(
                 background = colors.shape(colors.background, 20, false)
                 clipToOutline = true
             }
-            setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(12))
-        }
-        // As a tab in a wide window the title row is the window's tab row: as tall as the editor's
-        // header and in the same place, with the tabs in place of the title.
-        val tabRow = chrome != null && titleAccessory != null
-        val titleRow = LinearLayout(activity).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            if (!tabRow) minimumHeight = activity.dp(56)
-            chrome?.let {
-                val size = if (tabRow) 28 else 36
-                addView(ImageView(activity).apply { setImageDrawable(it.icon(size)) },
-                    LinearLayout.LayoutParams(activity.dp(size), activity.dp(size)).apply {
-                        marginStart = activity.dp(4); marginEnd = activity.dp(if (tabRow) 6 else 12)
-                    })
-            }
-            if (!tabRow) addView(LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(colors.label(activity.getString(R.string.project_files), 20f).apply {
-                    setTypeface(null, Typeface.BOLD)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    chrome?.let { setTextColor(it.ink) }
-                })
-                chrome?.let {
-                    addView(colors.label(it.connection.name + " · " + it.connection.sshUsername + "@" + it.connection.sshHost, 12f, secondary = true).apply {
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        setTextColor(it.muted)
-                    })
-                }
-            }, if (titleAccessory == null) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
-            titleAccessory?.let { addView(it, LinearLayout.LayoutParams(0, activity.dp(44), 1f).apply { if (!tabRow) marginStart = activity.dp(12) }) }
-            addView(refresh)
-            addView(close)
-        }
-        content.apply {
-            addView(titleRow, LinearLayout.LayoutParams(-1, -2))
-            addView(progress, LinearLayout.LayoutParams(-1, activity.dp(3)))
+            addView(progress, LinearLayout.LayoutParams(-1, activity.dp(2)))
             addView(tabs)
             addView(status)
+            addView(line())
             addView(panes, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         fun updateLayout() {
             val wide = content.width >= activity.dp(620)
             tabs.visibility = if (wide) View.GONE else View.VISIBLE
+            divider.visibility = if (wide) View.VISIBLE else View.GONE
             remote.view.visibility = if (wide || !showPhone) View.VISIBLE else View.GONE
             local.view.visibility = if (wide || showPhone) View.VISIBLE else View.GONE
-            val params = local.view.layoutParams as LinearLayout.LayoutParams
-            val gap = if (wide) activity.dp(10) else 0
-            if (params.marginStart != gap) { params.marginStart = gap; local.view.layoutParams = params }
-            remoteTab.background = colors.ripple(if (showPhone) colors.card else colors.line)
-            localTab.background = colors.ripple(if (showPhone) colors.line else colors.card)
+            remoteTab.background = colors.ripple(if (showPhone) colors.card else colors.selected)
+            localTab.background = colors.ripple(if (showPhone) colors.selected else colors.card)
             remoteTab.isSelected = !showPhone
             localTab.isSelected = showPhone
         }
@@ -286,11 +275,13 @@ class ProjectFilesDialog(
         }
         refreshPaneLayout = ::updateLayout
         present(content)
-        chrome?.install(content, activity.dp(12), headerDp = 56, header = titleRow.takeIf { tabRow })
         attached = true
         updateLayout()
         reload()
     }
+
+    /** The header's refresh action. */
+    fun refresh() = reload()
 
     fun dismiss() { if (!busy) onClose() }
 
@@ -305,7 +296,6 @@ class ProjectFilesDialog(
     }
 
     private fun controls() {
-        refresh.isEnabled = !busy
         folder.isEnabled = !busy
         remote.list.isEnabled = !busy
         local.list.isEnabled = !busy
@@ -313,8 +303,7 @@ class ProjectFilesDialog(
         local.transfer.isEnabled = !busy && local.selected != null && remoteLoaded
         remote.updateControls()
         local.updateControls()
-        close.isEnabled = !busy
-        for (button in listOf(refresh, folder, close)) button.alpha = if (button.isEnabled) 1f else 0.35f
+        folder.alpha = if (folder.isEnabled) 1f else 0.35f
         progress.visibility = if (busy) View.VISIBLE else View.INVISIBLE
         status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE
     }

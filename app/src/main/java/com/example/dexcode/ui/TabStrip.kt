@@ -43,7 +43,7 @@ import kotlin.math.abs
  * middle-click or its menu (right-click / long-press), reordered or moved to another window by
  * dragging it onto that window's strip, and dragged anywhere else to open it in a new window.
  */
-class TabStrip(private val host: WorkspaceHostActivity, private val showAdd: Boolean = true) {
+class TabStrip(private val host: WorkspaceHostActivity) {
     class Style(val dark: Boolean, val ink: Int, val muted: Int, val raised: Int, val line: Int, val onImage: Boolean)
 
     val view = LinearLayout(host).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -68,16 +68,6 @@ class TabStrip(private val host: WorkspaceHostActivity, private val showAdd: Boo
         signature = next
         view.removeAllViews()
         own.forEach { window -> view.addView(chip(window, own, saved, style, icon, ownWindow = true, groupSize = 1), chipParams()) }
-        if (showAdd) view.addView(ImageView(host).apply {
-            setImageDrawable(HeaderIconDrawable(HeaderIcon.ADD, if (style.onImage) Color.WHITE else style.ink, dp(18)))
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = host.getString(R.string.tab_new); tooltipText = "${contentDescription} (Ctrl+Alt+T)"
-            background = RippleDrawable(ColorStateList.valueOf(0x337faaff), null, GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; setColor(Color.WHITE)
-            })
-            isFocusable = true
-            setOnClickListener { host.newTab() }
-        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(2) })
         if (others.isNotEmpty()) {
             view.addView(View(host).apply { setBackgroundColor(if (style.onImage) Color.argb(90, 255, 255, 255) else style.line) },
                 LinearLayout.LayoutParams(dp(1), dp(24)).apply { leftMargin = dp(6); rightMargin = dp(6) })

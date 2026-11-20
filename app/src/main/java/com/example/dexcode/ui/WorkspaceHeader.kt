@@ -89,7 +89,7 @@ class WorkspaceHeader(
     private val ink get() = palette.ink
     private val surface get() = palette.chrome
     private val accent get() = palette.accent
-    private val strip = com.example.dexcode.ui.TabStrip(activity as com.example.dexcode.tabs.WorkspaceHostActivity, showAdd = false)
+    private val strip = com.example.dexcode.ui.TabStrip(activity as com.example.dexcode.tabs.WorkspaceHostActivity)
     private val tabs get() = strip.view
     private val ownId get() = tab.tabId
     /** "● Connected | ⇄ 2" chip; a dot only in narrow windows. Opens the status panel. */

@@ -36,11 +36,10 @@ import com.example.dexcode.tabs.WorkspaceHostActivity
 import com.example.dexcode.tabs.WorkspaceTab
 import com.example.dexcode.ui.AppSurface
 import com.example.dexcode.ui.ConnectionChrome
-import com.example.dexcode.ui.ConnectionIcons
 import com.example.dexcode.ui.HeaderIcon
 import com.example.dexcode.ui.HeaderIconDrawable
 import com.example.dexcode.ui.ShortcutHelp
-import com.example.dexcode.ui.TabStrip
+import com.example.dexcode.ui.TabHeader
 import com.example.dexcode.util.dp
 import com.jcraft.jsch.ChannelExec
 import java.io.ByteArrayOutputStream
@@ -69,16 +68,9 @@ class TerminalTab : WorkspaceTab() {
     private lateinit var surface: AppSurface
     private lateinit var chrome: ConnectionChrome
     private lateinit var web: WebView
-    private lateinit var subtitle: TextView
     private lateinit var reconnect: TextView
-    private lateinit var keyboard: ImageView
     private lateinit var root: LinearLayout
-    private lateinit var files: ImageView
-    private lateinit var editor: ImageView
-    private lateinit var more: ImageView
-    private lateinit var titleBlock: LinearLayout
-    private lateinit var tabScroll: HorizontalScrollView
-    private lateinit var strip: TabStrip
+    private lateinit var header: TabHeader
 
     @Volatile private var manager: SshSessionManager? = null
     @Volatile private var channel: ChannelExec? = null
@@ -93,7 +85,6 @@ class TerminalTab : WorkspaceTab() {
     private val pending = ByteArrayOutputStream()
     private val pendingLock = Object()
     private var flushQueued = false
-    private val stripUpdate: () -> Unit = { activity?.runOnUiThread { if (isAdded) renderStrip() } }
 
     private val act get() = requireActivity() as WorkspaceHostActivity
     private fun dp(value: Int) = act.dp(value)
@@ -119,113 +110,43 @@ class TerminalTab : WorkspaceTab() {
         act.title = getString(R.string.terminal_title, connection.name)
         chrome.setTaskDescription(act.title.toString())
         chrome.applyWindow()
-        renderStrip()
+        header.render()
         if (pageReady) { web.requestFocus(); js("dex.focus()") }
     }
 
     override fun onStart() {
         super.onStart()
-        RuntimeState.store.addListener(stripUpdate)
-        TabHosts.addListener(stripUpdate)
-        if (::strip.isInitialized) renderStrip()
+        if (::header.isInitialized) header.start()
     }
 
     override fun onStop() {
-        RuntimeState.store.removeListener(stripUpdate)
-        TabHosts.removeListener(stripUpdate)
+        if (::header.isInitialized) header.stop()
         super.onStop()
     }
 
+    /** The standard tab layout (docs/tab-layout.md): the shared header row, the terminal edge to edge below. */
     private fun buildLayout() {
-        files = headerButton(HeaderIcon.FOLDER, R.string.home_open_files) { openFiles() }
-        editor = headerButton(HeaderIcon.WINDOW, R.string.terminal_open_editor) { openEditor() }
-        more = headerButton(HeaderIcon.MORE, R.string.launcher_menu) { showMore() }
-        subtitle = TextView(act).apply {
-            textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            setTextColor(chrome.muted)
-        }
-        reconnect = surface.retryButton(getString(R.string.terminal_reconnect)) { connect() }.apply {
-            contentDescription = getString(R.string.terminal_reconnect); tooltipText = contentDescription
-            visibility = View.GONE
-        }
-        keyboard = headerButton(HeaderIcon.KEYBOARD, R.string.shortcuts_title) { ShortcutHelp.terminal(act, surface) }
-        titleBlock = LinearLayout(act).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(ImageView(act).apply { setImageDrawable(chrome.icon(32)) }, LinearLayout.LayoutParams(dp(32), dp(32)))
-            addView(LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), 0, dp(8), 0)
-                addView(TextView(act).apply {
-                    text = connection.name; textSize = 16f; setTypeface(null, Typeface.BOLD)
-                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setTextColor(chrome.ink)
-                })
-                addView(subtitle)
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-        }
-        strip = TabStrip(act)
-        tabScroll = HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(strip.view) }
-        val header = LinearLayout(act).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), 0, dp(4), 0)
-            addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(tabScroll, LinearLayout.LayoutParams(0, dp(44), 1f))
-            addView(reconnect, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6); marginStart = dp(6) })
-            addView(files, LinearLayout.LayoutParams(dp(44), dp(44)))
-            addView(editor, LinearLayout.LayoutParams(dp(44), dp(44)))
-            addView(keyboard, LinearLayout.LayoutParams(dp(44), dp(44)))
-            addView(more, LinearLayout.LayoutParams(dp(44), dp(44)))
-            addView(headerButton(HeaderIcon.PASTE, R.string.files_paste) { pasteClipboard() })
-        }
+        header = TabHeader(this, surface, chrome.hasImage, getString(R.string.tab_terminal))
+        header.setTitle(connection.name, "", chrome.icon(28))
+        reconnect = header.pillButton(getString(R.string.terminal_reconnect)) { connect() }
+            .apply { visibility = View.GONE }
+        header.pill(reconnect)
+        header.action(HeaderIcon.FOLDER, getString(R.string.home_open_files)) { openFiles() }
+        header.action(HeaderIcon.WINDOW, getString(R.string.terminal_open_editor)) { openEditor() }
+        header.action(HeaderIcon.PASTE, getString(R.string.files_paste), compact = true) { pasteClipboard() }
+        header.shortcuts = { ShortcutHelp.terminal(act, surface) }
         web = createWeb()
         root = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            addView(header, LinearLayout.LayoutParams(-1, -2))
+            addView(header.view, LinearLayout.LayoutParams(-1, dp(48)))
             addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        chrome.install(root, dp(6), headerDp = 48, fadeDp = 140, header = header)
-        updateHeaderWidth()
-    }
-
-    private fun renderStrip() {
-        if (!::strip.isInitialized) return
-        strip.render(RuntimeState.store.snapshotWindows(), ConnectionStore(act).getAll().associateBy { it.id },
-            TabStrip.Style(surface.dark, chrome.ink, chrome.muted,
-                if (chrome.hasImage) Color.argb(70, 255, 255, 255) else surface.raised,
-                if (chrome.hasImage) Color.argb(110, 255, 255, 255) else surface.line, chrome.hasImage)) { owner, size ->
-            ConnectionIcons.drawable(act, owner, size)
-        }
+        chrome.install(root, header.view)
     }
 
     private fun openFiles() = act.addTab(TabSpec(TabKind.FILES, connection.id))
 
     private fun openEditor() = act.addTab(TabSpec(TabKind.SSH_EDITOR, connection.id))
-
-    /** Phones keep the connection name readable: files and the editor move into a menu, tabs into the title. */
-    private fun updateHeaderWidth(config: Configuration = resources.configuration) {
-        val narrow = config.screenWidthDp < 520
-        files.visibility = if (narrow) View.GONE else View.VISIBLE
-        editor.visibility = if (narrow) View.GONE else View.VISIBLE
-        more.visibility = if (narrow) View.VISIBLE else View.GONE
-        keyboard.visibility = if (narrow) View.GONE else View.VISIBLE
-        titleBlock.visibility = if (narrow) View.VISIBLE else View.GONE
-        tabScroll.visibility = if (narrow) View.GONE else View.VISIBLE
-        // Icon only on phones, so the connection name keeps its room.
-        reconnect.text = if (narrow) "" else getString(R.string.terminal_reconnect)
-        reconnect.compoundDrawablePadding = if (narrow) 0 else dp(8)
-        reconnect.setPadding(if (narrow) dp(13) else dp(14), 0, if (narrow) dp(13) else dp(18), 0)
-    }
-
-    private fun showMore() = android.widget.PopupMenu(act, more).apply {
-        menu.add(0, 1, 0, R.string.home_open_files)
-        menu.add(0, 2, 1, R.string.terminal_open_editor)
-        menu.add(0, 3, 2, R.string.shortcuts_title)
-        menu.add(0, 5, 3, R.string.tab_new)
-        if (act.tabs.size > 1) menu.add(0, 4, 4, R.string.tab_close)
-        setOnMenuItemClickListener {
-            when (it.itemId) { 1 -> openFiles(); 2 -> openEditor(); 3 -> ShortcutHelp.terminal(act, surface); 5 -> act.newTab(); else -> finish() }
-            true
-        }
-    }.show()
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWeb(): WebView = WebView(act).apply {
@@ -258,17 +179,6 @@ class TerminalTab : WorkspaceTab() {
         loadUrl("file:///android_asset/terminal/index.html")
     }
 
-    private fun headerButton(icon: HeaderIcon, label: Int, run: () -> Unit) = ImageView(act).apply {
-        setImageDrawable(HeaderIconDrawable(icon, chrome.ink, dp(19)))
-        scaleType = ImageView.ScaleType.CENTER
-        contentDescription = getString(label); tooltipText = contentDescription
-        background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x337faaff), null,
-            surface.shape(Color.WHITE, 22, false))
-        isFocusable = true
-        setOnClickListener { run() }
-        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-    }
-
     private fun theme(): JSONObject {
         val dark = surface.dark
         fun hex(color: Int) = String.format("#%06X", 0xFFFFFF and color)
@@ -295,8 +205,7 @@ class TerminalTab : WorkspaceTab() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!::files.isInitialized) return
-        updateHeaderWidth(newConfig)
+        if (!::header.isInitialized) return
         if (pageReady) js("dex.touch(${hasTouchKeyboardOnly(newConfig)})")
     }
 
@@ -309,7 +218,7 @@ class TerminalTab : WorkspaceTab() {
         status(getString(R.string.terminal_connecting, connection.sshHost), "Connecting")
         val prompts = SshPrompts(act, connection.id)
         val session = SshSessionManager(act.applicationContext, connection, object : SshSessionManager.Interaction {
-            override fun status(message: String) { runOnUiThread { if (run == generation) subtitle.text = message } }
+            override fun status(message: String) { runOnUiThread { if (run == generation) header.setSubtitle(message) } }
             override fun confirmHostKey(message: String) = prompts.confirmHostKey(message)
             override fun askSecret(kind: SshSessionManager.SecretKind, prompt: String?) = prompts.askSecret(kind, prompt)
         }, tabId)
@@ -389,7 +298,7 @@ class TerminalTab : WorkspaceTab() {
     }
 
     private fun status(text: String, value: String) {
-        subtitle.text = text
+        header.setSubtitle(text)
         phase(value)
     }
 
