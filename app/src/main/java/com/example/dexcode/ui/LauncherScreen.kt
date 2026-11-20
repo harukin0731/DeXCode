@@ -39,6 +39,7 @@ import com.example.dexcode.runtime.ForwardKind
 import com.example.dexcode.runtime.RuntimeForward
 import com.example.dexcode.runtime.RuntimeState
 import com.example.dexcode.runtime.RuntimeWindow
+import com.example.dexcode.tabs.SessionHistory
 import com.example.dexcode.util.UrlUtils
 import com.example.dexcode.util.copyForwardUrl
 import com.example.dexcode.util.dp
@@ -417,7 +418,8 @@ class LauncherScreen(
     fun refresh() {
         if (!::listColumn.isInitialized) return
         val data = snapshot()
-        val signature = listOf(data.connections, data.windows, data.forwards, filter, selectedId)
+        val sessions = SessionHistory.recent(activity).take(3)
+        val signature = listOf(data.connections, data.windows, data.forwards, filter, selectedId, sessions.map { it.id to it.updatedAt })
         summaries.forEach { it.text = activity.getString(R.string.home_running_summary, data.windows.size, data.forwards.size) }
         if (signature == lastSnapshot) return
         lastSnapshot = signature
@@ -432,6 +434,7 @@ class LauncherScreen(
             compareByDescending<Connection> { it.lastUsedAt }.thenBy { it.name.lowercase(Locale.getDefault()) })
         if (wide) {
             if (selectedId == null || data.connections.none { it.id == selectedId }) selectedId = sorted.firstOrNull()?.id
+            recentSessions(sessions, data.connections)
             sectionTitle(R.string.launcher_recent)
             if (sorted.isEmpty()) listColumn.addView(text(activity.getString(R.string.home_no_matches), 14f, surface.muted).apply { setPadding(dp(4), dp(12), 0, 0) })
             sorted.forEach { listColumn.addView(wideRow(it, state(byConnection[it.id].orEmpty())), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }) }
@@ -449,11 +452,53 @@ class LauncherScreen(
                 }
                 otherWindows(byConnection[null].orEmpty())
             }
+            recentSessions(sessions, data.connections)
             sectionTitle(R.string.launcher_saved)
             if (sorted.isEmpty()) listColumn.addView(text(activity.getString(R.string.home_no_matches), 14f, surface.muted).apply { setPadding(dp(4), dp(8), 0, 0) })
             else listColumn.addView(savedCard(sorted, byConnection))
             listColumn.addView(text(activity.getString(R.string.launcher_long_press_hint), 12f, surface.muted).apply { setPadding(dp(4), dp(8), 0, 0) })
         }
+    }
+
+    /** Window sets of earlier sessions, each reopened in one tap. */
+    private fun recentSessions(sessions: List<SessionHistory.Session>, connections: List<Connection>) {
+        if (sessions.isEmpty() || filter.isNotBlank()) return
+        sectionTitle(R.string.launcher_recent_sessions)
+        val byId = connections.associateBy { it.id }
+        sessions.forEach { session ->
+            listColumn.addView(sessionCard(session, byId), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+    }
+
+    private fun sessionCard(session: SessionHistory.Session, byId: Map<String, Connection>) = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(64); setPadding(dp(14), dp(10), dp(6), dp(10))
+        background = shape(surface.card, 14, surface.line)
+        val owners = session.windows.flatMap { it.tabs }.mapNotNull { byId[it.connectionId] }.distinctBy { it.id }
+        // Up to three connection icons, overlapping like a stack of windows.
+        addView(FrameLayout(activity).apply {
+            owners.take(3).forEachIndexed { index, owner ->
+                addView(ImageView(activity).apply {
+                    setImageDrawable(icon(owner, 30)); elevation = (3 - index).toFloat()
+                }, FrameLayout.LayoutParams(dp(30), dp(30)).apply { leftMargin = dp(20) * index })
+            }
+        }, LinearLayout.LayoutParams(dp(30) + dp(20) * (owners.take(3).size - 1).coerceAtLeast(0), dp(30)))
+        val windows = activity.resources.getQuantityString(R.plurals.window_count, session.windows.size, session.windows.size)
+        val tabs = activity.resources.getQuantityString(R.plurals.session_count, session.tabCount, session.tabCount)
+        val names = owners.joinToString(", ") { it.name }
+        val time = DateUtils.getRelativeTimeSpanString(session.updatedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+            addView(text(activity.getString(R.string.windows_panel_summary, windows, tabs), 14f, surface.ink, bold = true))
+            addView(text(listOf(names, time).filter { it.isNotBlank() }.joinToString(" · "), 12f, surface.muted))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(pillButton(activity.getString(R.string.session_restore), primary = true) {
+            if (!SessionHistory.restore(activity, session)) Toast.makeText(activity, R.string.session_restore_failed, Toast.LENGTH_SHORT).show()
+            lastSnapshot = null; refresh()
+        }.apply { minHeight = dp(36); textSize = 13f })
+        addView(iconButton(HeaderIcon.CLOSE, activity.getString(R.string.session_forget), surface.muted) {
+            SessionHistory.forget(activity, session.id); lastSnapshot = null; refresh()
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(2) })
+        contentDescription = "${activity.getString(R.string.windows_panel_summary, windows, tabs)} · $names · $time"
     }
 
     private fun sectionTitle(label: Int) = listColumn.addView(text(activity.getString(label), 12f, surface.muted, bold = true).apply {

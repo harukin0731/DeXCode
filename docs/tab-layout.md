@@ -29,27 +29,26 @@ header (`ui/WorkspaceHeader.kt`) is the reference. Other tabs build their header
 ## 2. Header row
 
 ```
-side │ ⊞ │ tab tab tab ……………………… │ ▾ │ + │   │ tab actions │ state pill │ ⋯ │ side
-      home   tab strip (flex)         all  new     36dp each      32dp tall    menu
-                                      windows tab
+side │ ⊞ │ tab tab tab ……………………………… │ + │   │ tab actions │ state pill │ ⋯ │ side
+    windows   tab strip (flex)           new     36dp each      32dp tall    menu
+                                         tab
 ```
 
 | Slot | Size | Behavior |
 |---|---|---|
 | Side padding | 8dp, or 16dp when the screen's smallest width is ≥ 600dp (tablet, DeX). This matches the editor, whose Toolbar adds the extra 8dp | — |
-| Home (Connections) | 36dp button, 18dp icon | Opens the connection list. Hidden below 400dp, and listed in ⋯ instead |
+| Windows | 36dp button, 18dp icon | Opens the window list (`WindowsPanel`): a box per window with its sessions, "Create new window" and a Connections button. Sessions are dragged between boxes to move them, or onto "Create new window" to split them off. Hidden below 400dp, and listed in ⋯ instead |
 | Tab strip | Flexible; chips 40dp tall | `TabStrip`: this window's tabs, then the other windows. Click, middle-click, right-click and drag behave as described in `TabStrip` |
-| All windows ▾ | 28 × 36dp | Lists every tab of every window |
 | New tab + | 32 × 36dp | Opens a new tab (Ctrl+Alt+T). Hidden below 640dp, and listed in ⋯ instead |
 | Tab actions | 36dp buttons, 18dp icons in the ink color, ripple with 8dp corners | Up to about four. Actions not marked `compact` move into ⋯ on narrow windows |
 | State pill | 32dp tall, 8dp corners, 12sp bold label on the error color (`HeaderStatus` ERROR), no icon | Only while the user needs to act (reconnect, retry). It keeps its label on narrow windows too, as in the editor |
-| ⋯ | 36dp | Always last. Sections, in order: this tab's actions, More tools (keyboard shortcuts), Windows (new tab, new window, move to new window, close tab) |
+| ⋯ | 36dp | Always last. Sections, in order: this tab's actions, More tools (keyboard shortcuts), Windows (windows and connections when the Windows button is hidden, new tab, new window, move to new window, close tab) |
 
 Ink is white over a picture and `AppSurface.ink` otherwise; muted text uses 88% white or
 `AppSurface.muted`. When a window loses focus, the row fades to 60% opacity. The app's own menus
 don't count as losing focus.
 
-**Narrow windows (< 640dp)**: the tab strip and All windows are replaced by a compact title: the
+**Narrow windows (< 640dp)**: the tab strip is replaced by a compact title: the
 28dp connection icon, a 14sp bold name and an 11sp subtitle (host or state).
 
 Each tab kind uses these slots:

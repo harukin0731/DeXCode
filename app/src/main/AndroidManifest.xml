@@ -22,15 +22,18 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|density|fontScale|layoutDirection|touchscreen|uiMode"
-            android:documentLaunchMode="always"
             android:exported="true"
-            android:launchMode="standard"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.example.dexcode.launcher"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <activity

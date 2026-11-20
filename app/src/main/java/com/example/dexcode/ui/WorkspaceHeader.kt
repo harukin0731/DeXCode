@@ -139,7 +139,6 @@ class WorkspaceHeader(
     private lateinit var search: TextView
     private lateinit var home: android.widget.ImageButton
     private lateinit var add: android.widget.ImageButton
-    private lateinit var chooser: android.widget.ImageButton
     private lateinit var row: LinearLayout
     private var currentWorkspaceTitle = title
     private var lastPhase = ""
@@ -168,7 +167,7 @@ class WorkspaceHeader(
             setPadding(activity.dp(8), 0, activity.dp(8), 0)
         }
         val workspaces = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-        home = iconButton(HeaderIcon.CONNECTIONS, activity.getString(R.string.header_connections)) { connections() }
+        home = iconButton(HeaderIcon.CONNECTIONS, activity.getString(R.string.header_windows)) { showWindows(home) }
         workspaces.addView(home, LinearLayout.LayoutParams(activity.dp(36), activity.dp(36)))
         workspaces.addView(compactTitle, LinearLayout.LayoutParams(0, activity.dp(44), 1f))
         val scroll = HorizontalScrollView(activity).apply {
@@ -176,8 +175,6 @@ class WorkspaceHeader(
             addView(tabs)
         }
         workspaces.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
-        chooser = iconButton(HeaderIcon.WORKSPACES, activity.getString(R.string.header_all_workspaces)) { showWorkspaces() }
-        workspaces.addView(chooser, LinearLayout.LayoutParams(activity.dp(28), activity.dp(36)))
         add = iconButton(HeaderIcon.ADD, activity.getString(R.string.tab_new) + " (Ctrl+Alt+T)") { tab.host.newTab() }
         workspaces.addView(add, LinearLayout.LayoutParams(activity.dp(32), activity.dp(36)))
         val navigation = cluster()
@@ -226,7 +223,6 @@ class WorkspaceHeader(
             val compactTitleMode = currentSizing.compactSearch
             compactTitle.visibility = if (compactTitleMode) View.VISIBLE else View.GONE
             scroll.visibility = if (compactTitleMode) View.GONE else View.VISIBLE
-            chooser.visibility = if (compactTitleMode) View.GONE else View.VISIBLE
             home.visibility = if (currentSizing.showHome && !compactTitleMode) View.VISIBLE else View.GONE
             add.visibility = if (currentSizing.showAdd) View.VISIBLE else View.GONE
             navigation.visibility = if (currentSizing.showNavigation) View.VISIBLE else View.GONE
@@ -524,16 +520,11 @@ class WorkspaceHeader(
         activity.startActivity(com.example.dexcode.tabs.TabSpec.newTab(connectionId).windowIntent(activity))
     }
 
-    private fun showWorkspaces() {
-        val windows=RuntimeState.store.snapshotWindows().filter {it.type in com.example.dexcode.tabs.TabKind.windowTypes}
+    /** The window list: every window with its sessions, drag targets and "Create new window". */
+    private fun showWindows(anchor: View) {
         openPopups++
-        WorkspaceMenu(activity,dark).show(chooser,root.width,root.height-root.paddingTop-root.paddingBottom-toolbar.height,
-            activity.getString(R.string.header_all_workspaces),activity.getString(R.string.header_workspace_count,windows.size),
-            listOf(WorkspaceMenu.Action(activity.getString(R.string.new_window),HeaderIcon.ADD){newWindow()},
-                WorkspaceMenu.Action(activity.getString(R.string.connections),HeaderIcon.CONNECTIONS){connections()}),
-            listOf(WorkspaceMenu.Section(activity.getString(R.string.header_workspace_label),windows.map {window->
-                WorkspaceMenu.Action(window.title,HeaderIcon.WINDOW,window.phase,selected=window.id==ownId){if(window.id!=ownId)openWindow(window)}
-            }))) { openPopups = (openPopups - 1).coerceAtLeast(0) }
+        WindowsPanel(tab.host, dark, ::connections, ::newWindow).show(anchor, root.width,
+            root.height - root.paddingTop - root.paddingBottom - toolbar.height) { openPopups = (openPopups - 1).coerceAtLeast(0) }
     }
 
     /** A tab of this or another window (switching to it), or a window of an older build. */
@@ -587,7 +578,7 @@ class WorkspaceHeader(
             }
         }
         val windowItems = buildList {
-            if (!currentSizing.showHome) add(menuAction(R.string.connections, HeaderIcon.CONNECTIONS) { connections() })
+            if (!currentSizing.showHome) add(menuAction(R.string.header_windows, HeaderIcon.CONNECTIONS) { showWindows(more) })
             if (!currentSizing.showAdd) add(menuAction(R.string.new_window, HeaderIcon.ADD) { newWindow() })
             if (!currentSizing.showAdd) add(menuAction(R.string.tab_new, HeaderIcon.ADD) { tab.host.newTab() })
             connection?.takeIf { it.kind == com.example.dexcode.data.Kind.SSH }?.let { ssh ->
@@ -799,7 +790,7 @@ class WorkspaceHeader(
     }
 
     private fun connections() {
-        activity.startActivity(Intent(activity, MainActivity::class.java).putExtra(MainActivity.EXTRA_SHOW_CONNECTIONS, true))
+        MainActivity.show(activity)
     }
 
     private fun refresh() {

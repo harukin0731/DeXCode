@@ -37,6 +37,7 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
             }
         })
         TabHosts.register(this)
+        SessionHistory.windowOpened(this, restored = savedInstanceState != null)
         if (savedInstanceState != null) {
             order += savedInstanceState.getStringArrayList(STATE_ORDER).orEmpty()
                 .filter { supportFragmentManager.findFragmentByTag(it) != null }
@@ -47,14 +48,49 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
             val spec = TabSpec.fromIntent(intent, initialKind)
             if (spec == null) { finish(); return }
             addTab(spec)
+            restoreTabs()
             // A tab dragged out of another window: that window drops its copy once this one exists.
             intent.getStringExtra(EXTRA_DETACHED_FROM)?.let { TabHosts.closeTab(it) }
         }
     }
 
+    /** A window reopened from Recent sessions: its other tabs follow the first one, unselected. */
+    private fun restoreTabs() {
+        @Suppress("DEPRECATION")
+        val more = intent.getParcelableArrayListExtra<Bundle>(EXTRA_RESTORE_TABS) ?: return
+        more.mapNotNull(TabSpec::fromBundle).forEach { addTab(it, select = false) }
+        order.getOrNull(intent.getIntExtra(EXTRA_RESTORE_SELECTED, 0))?.let { select(it) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_SELECT_TAB)?.takeIf { it in order }?.let { select(it) }
+    }
+
+    private val pendingTabs = ArrayList<Pair<TabSpec, Int?>>()
+    private var pendingSelect: String? = null
+
+    /**
+     * Takes a tab moved from another window. A window in the background (stopped, its state saved)
+     * cannot change its tabs, so it comes to the front and adds the tab once it is shown.
+     */
+    fun receiveTab(spec: TabSpec, index: Int? = null) {
+        if (!supportFragmentManager.isStateSaved) {
+            val id = addTab(spec)
+            index?.let { moveTab(id, it) }
+            return
+        }
+        pendingTabs += spec to index
+        bringToFront()
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        val waiting = pendingTabs.toList()
+        pendingTabs.clear()
+        waiting.forEach { (spec, index) -> receiveTab(spec, index) }
+        pendingSelect?.takeIf { it in order }?.let { select(it) }
+        pendingSelect = null
     }
 
     fun addTab(spec: TabSpec, select: Boolean = true): String {
@@ -106,6 +142,7 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
         val index = order.indexOf(id)
         order.remove(id)
         if (order.isEmpty()) {
+            SessionHistory.windowEmptied(this, taskId)
             finishAndRemoveTask()
             return
         }
@@ -117,7 +154,7 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
     fun detachTab(id: String) {
         val tab = tabs.firstOrNull { it.tabId == id } ?: return
         startActivity(tab.spec.windowIntent(this).putExtra(EXTRA_DETACHED_FROM, id))
-        if (order.size == 1) finishAndRemoveTask()
+        if (order.size == 1) { SessionHistory.windowEmptied(this, taskId); finishAndRemoveTask() }
     }
 
     fun moveTab(id: String, to: Int) {
@@ -131,7 +168,8 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
 
     /** Brings this window to the front, optionally switching to one of its tabs. */
     fun bringToFront(tabId: String? = null) {
-        tabId?.let { select(it) }
+        // A stopped window switches tabs once it is shown again.
+        tabId?.let { if (supportFragmentManager.isStateSaved) pendingSelect = it else select(it) }
         runCatching {
             getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
                 @Suppress("DEPRECATION")
@@ -174,6 +212,8 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_DETACHED_FROM = "detached_from_tab"
         const val EXTRA_SELECT_TAB = "select_tab"
+        const val EXTRA_RESTORE_TABS = "restore_tabs"
+        const val EXTRA_RESTORE_SELECTED = "restore_selected"
         private const val STATE_ORDER = "tab_order"
         private const val STATE_SELECTED = "tab_selected"
     }
@@ -205,12 +245,14 @@ object TabHosts {
         val source = hostOf(tabId) ?: return
         if (source === target) { index?.let { target.moveTab(tabId, it) }; return }
         val spec = source.tabs.first { it.tabId == tabId }.spec
-        val id = target.addTab(spec)
-        index?.let { target.moveTab(id, it) }
+        target.receiveTab(spec, index)
         source.closeTab(tabId)
     }
 
     fun addListener(listener: () -> Unit) { listeners += listener }
     fun removeListener(listener: () -> Unit) { listeners -= listener }
-    fun changed() { listeners.toList().forEach { it() } }
+    fun changed() {
+        all().firstOrNull()?.let { SessionHistory.update(it.applicationContext) }
+        listeners.toList().forEach { it() }
+    }
 }

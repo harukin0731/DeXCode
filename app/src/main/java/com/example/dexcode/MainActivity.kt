@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.example.dexcode.tabs.SessionHistory
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -94,6 +95,7 @@ class MainActivity : AppCompatActivity() {
         filterQuery = savedInstanceState?.getString("connectionFilter").orEmpty()
         selectedConnectionId = savedInstanceState?.getString("selectedConnection")
         renderConnections()
+        if (savedInstanceState == null) handleShortcut(intent)
     }
 
     private val refreshHandler = Handler(Looper.getMainLooper())
@@ -173,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         renderConnections()
+        handleShortcut(intent)
     }
 
     private fun renderConnections() {
@@ -522,7 +525,26 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** The "Restore session" shortcut reopens the newest recent session. */
+    private fun handleShortcut(intent: Intent?) {
+        if (intent?.action != ACTION_RESTORE_SESSION) return
+        intent.action = Intent.ACTION_MAIN
+        val latest = SessionHistory.recent(this).firstOrNull()
+        when {
+            latest == null -> Toast.makeText(this, R.string.session_none, Toast.LENGTH_SHORT).show()
+            !SessionHistory.restore(this, latest) -> Toast.makeText(this, R.string.session_restore_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     companion object {
         const val EXTRA_SHOW_CONNECTIONS = "show_connections"
+        const val ACTION_RESTORE_SESSION = "com.example.dexcode.RESTORE_SESSION"
+
+        /** Shows the connections page. There is only one, so an open one comes to the front. */
+        fun show(context: android.content.Context) {
+            context.startActivity(Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_SHOW_CONNECTIONS, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 }

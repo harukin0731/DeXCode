@@ -72,6 +72,8 @@ data class TabSpec(val kind: TabKind, val connectionId: String, val extras: Bund
             val extras = Bundle(intent.extras ?: Bundle()).apply {
                 remove(CodeActivity.EXTRA_CONNECTION_ID)
                 remove(WorkspaceHostActivity.EXTRA_DETACHED_FROM)
+                remove(WorkspaceHostActivity.EXTRA_RESTORE_TABS)
+                remove(WorkspaceHostActivity.EXTRA_RESTORE_SELECTED)
             }
             return TabSpec(kind, id, extras)
         }

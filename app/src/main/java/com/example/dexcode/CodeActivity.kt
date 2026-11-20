@@ -642,10 +642,7 @@ class CodeTab : com.example.dexcode.tabs.WorkspaceTab() {
     }
 
     private fun showConnections() {
-        startActivity(
-            Intent(act, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_SHOW_CONNECTIONS, true),
-        )
+        MainActivity.show(act)
     }
 
     private fun showOpenPortDialog() {

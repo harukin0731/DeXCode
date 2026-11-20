@@ -170,7 +170,7 @@ class NewTabTab : WorkspaceTab() {
             addView(LinearLayout(act).apply {
                 setPadding(0, dp(20), 0, 0)
                 addView(pill(HeaderIcon.CONNECTIONS, getString(R.string.connections)) {
-                    startActivity(Intent(act, MainActivity::class.java).putExtra(MainActivity.EXTRA_SHOW_CONNECTIONS, true))
+                    MainActivity.show(act)
                 })
             })
         }

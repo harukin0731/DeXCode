@@ -226,20 +226,7 @@ class TabStrip(private val host: WorkspaceHostActivity) {
         }
     }
 
-    private fun startDrag(chip: View, window: RuntimeWindow) {
-        val tab = host.tabs.firstOrNull { it.tabId == window.id } ?: return
-        var flags = View.DRAG_FLAG_GLOBAL
-        val item = if (Build.VERSION.SDK_INT >= 35 && host.tabs.size > 1) {
-            // Dropped where no window takes it (the desktop): the system opens this tab as a new window there.
-            val launch = PendingIntent.getActivity(host, window.id.hashCode(),
-                tab.spec.windowIntent(host).putExtra(WorkspaceHostActivity.EXTRA_DETACHED_FROM, window.id),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_ONE_SHOT)
-            flags = flags or View.DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG
-            ClipData.Item.Builder().setText(window.id).setIntentSender(launch.intentSender).build()
-        } else ClipData.Item(window.id)
-        val data = ClipData(ClipDescription(DRAG_LABEL, arrayOf(DRAG_MIME)), item)
-        chip.startDragAndDrop(data, View.DragShadowBuilder(chip), window.id, flags)
-    }
+    private fun startDrag(chip: View, window: RuntimeWindow) { startTabDrag(chip, window.id) }
 
     private fun onDrag(event: DragEvent): Boolean {
         val ours = event.clipDescription?.label == DRAG_LABEL
@@ -279,6 +266,29 @@ class TabStrip(private val host: WorkspaceHostActivity) {
     }
 
     companion object {
+        /**
+         * Drags tab [tabId] (of any window) from [view]. Windows take it on their tab strips and the
+         * window list; dropped where no window takes it (the desktop, Android 15+), it opens as a new window.
+         */
+        fun startTabDrag(view: View, tabId: String): Boolean {
+            val source = TabHosts.hostOf(tabId) ?: return false
+            val tab = source.tabs.firstOrNull { it.tabId == tabId } ?: return false
+            var flags = View.DRAG_FLAG_GLOBAL
+            val item = if (Build.VERSION.SDK_INT >= 35 && source.tabs.size > 1) {
+                val launch = PendingIntent.getActivity(source, tabId.hashCode(),
+                    tab.spec.windowIntent(source).putExtra(WorkspaceHostActivity.EXTRA_DETACHED_FROM, tabId),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_ONE_SHOT)
+                flags = flags or View.DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG
+                ClipData.Item.Builder().setText(tabId).setIntentSender(launch.intentSender).build()
+            } else ClipData.Item(tabId)
+            val data = ClipData(ClipDescription(DRAG_LABEL, arrayOf(DRAG_MIME)), item)
+            return view.startDragAndDrop(data, View.DragShadowBuilder(view), tabId, flags)
+        }
+
+        /** The tab id a drag of ours carries, or null for any other drag. */
+        fun draggedTab(event: DragEvent): String? = if (event.clipDescription?.label != DRAG_LABEL) null
+            else event.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+
         const val DRAG_LABEL = "dexcode-tab"
         // Not text/plain: a WebView under the pointer would otherwise take the drop and type the id.
         const val DRAG_MIME = "application/x-dexcode-tab"

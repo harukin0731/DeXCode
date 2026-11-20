@@ -95,7 +95,6 @@
     <string name="fixed_forward_restore_failed">Some saved fixed ports could not be started. Open Port / URL shows the details.</string>
     <string name="fixed_forward_message">Specify a remote port and an optional fixed Android port. Copy address starts forwarding without opening a page. Remembered fixed ports restart with this SSH connection. To remove a fixed setting, leave Android port blank and keep Remember checked. Keep the SSH workspace window open.</string>
     <string name="header_back">Back</string>
-    <string name="header_connections">Connections / open another workspace</string>
     <string name="header_commands_compact">⌕</string>
     <string name="header_commands">⌕ Commands</string>
     <string name="header_commands_description">VS Code command palette (Ctrl+Shift+P)</string>
@@ -108,7 +107,6 @@
     <string name="header_disconnected">Disconnected</string>
     <string name="header_switch_workspace">Switch to %1$s</string>
     <string name="header_window_unavailable">This window is no longer available.</string>
-    <string name="header_all_workspaces">All open workspaces</string>
     <string name="header_search">Search files</string>
     <string name="header_search_description">Search files (Ctrl+P). Long press for commands (Ctrl+Shift+P).</string>
     <string name="header_command_palette">Command palette</string>
@@ -187,8 +185,6 @@
     <string name="header_control_unavailable">%1$s (unavailable on this page)</string>
     <string name="header_selection_on">Terminal text selection: ON. Click for normal TUI mouse controls.</string>
     <string name="header_selection_off">Terminal text selection: OFF. Click to select and copy text.</string>
-    <string name="header_workspace_label">WORKSPACE</string>
-    <string name="header_workspace_count">%1$d open workspaces</string>
     <string name="header_preferences">Appearance &amp; behavior</string>
     <string name="header_more_tools">More tools</string>
     <string name="header_selection_short">Terminal text selection</string>
@@ -409,4 +405,30 @@
     <string name="shortcut_key_middle_click">Middle-click</string>
     <string name="shortcut_key_drag_tab">Drag a tab</string>
     <string name="shortcut_tab_drag">Reorder, move to another window, or drop on the desktop for a new window</string>
+    <string name="header_windows">Windows and connections</string>
+    <string name="windows_panel_title">Windows</string>
+    <string name="windows_panel_summary">%1$s · %2$s</string>
+    <plurals name="window_count">
+        <item quantity="one">%d window</item>
+        <item quantity="other">%d windows</item>
+    </plurals>
+    <plurals name="session_count">
+        <item quantity="one">%d session</item>
+        <item quantity="other">%d sessions</item>
+    </plurals>
+    <string name="windows_panel_window">Window %1$d</string>
+    <string name="windows_panel_this">This window</string>
+    <string name="windows_panel_new">Create new window</string>
+    <string name="windows_panel_new_hint">Drop a session here to split it into its own window</string>
+    <string name="windows_panel_drag_hint">Drag onto another window to move it there</string>
+    <string name="windows_panel_already_alone">This session already has a window of its own.</string>
+    <string name="launcher_recent_sessions">Recent sessions</string>
+    <string name="session_restore">Restore</string>
+    <string name="session_forget">Remove from list</string>
+    <string name="session_restore_failed">The connections of this session no longer exist.</string>
+    <string name="session_none">There is no session to restore.</string>
+    <string name="shortcut_new_window_short">New window</string>
+    <string name="shortcut_new_window_long">Open a new window</string>
+    <string name="shortcut_restore_short">Restore session</string>
+    <string name="shortcut_restore_long">Reopen the last session</string>
 </resources>

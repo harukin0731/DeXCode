@@ -1,10 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="header_workspace_label">ワークスペース</string>
-    <string name="header_workspace_count">%1$d 個のワークスペース</string>
     <string name="header_active_workspace">使用中</string>
-    <string name="header_connections">接続先を選ぶ</string>
-    <string name="header_all_workspaces">ワークスペース一覧</string>
     <string name="header_switch_workspace">%1$s に切り替え</string>
     <string name="header_search">ファイルを検索</string>
     <string name="header_search_description">ファイル検索（Ctrl+P）。長押しでコマンドパレット。</string>
@@ -409,4 +405,28 @@
     <string name="shortcut_key_middle_click">中クリック</string>
     <string name="shortcut_key_drag_tab">タブをドラッグ</string>
     <string name="shortcut_tab_drag">並べ替え・別ウィンドウへ移動・デスクトップに離すと新しいウィンドウ</string>
+    <string name="header_windows">ウィンドウと接続先</string>
+    <string name="windows_panel_title">ウィンドウ</string>
+    <string name="windows_panel_summary">%1$s · %2$s</string>
+    <plurals name="window_count">
+        <item quantity="other">%d 個のウィンドウ</item>
+    </plurals>
+    <plurals name="session_count">
+        <item quantity="other">%d 個のセッション</item>
+    </plurals>
+    <string name="windows_panel_window">ウィンドウ %1$d</string>
+    <string name="windows_panel_this">このウィンドウ</string>
+    <string name="windows_panel_new">新しいウィンドウを作成</string>
+    <string name="windows_panel_new_hint">セッションをここにドロップすると別ウィンドウに分離します</string>
+    <string name="windows_panel_drag_hint">別のウィンドウへドラッグして移動</string>
+    <string name="windows_panel_already_alone">このセッションはすでに単独のウィンドウです。</string>
+    <string name="launcher_recent_sessions">最近のセッション</string>
+    <string name="session_restore">復元</string>
+    <string name="session_forget">一覧から削除</string>
+    <string name="session_restore_failed">このセッションの接続先はもう存在しません。</string>
+    <string name="session_none">復元できるセッションがありません。</string>
+    <string name="shortcut_new_window_short">新しいウィンドウ</string>
+    <string name="shortcut_new_window_long">新しいウィンドウを開く</string>
+    <string name="shortcut_restore_short">セッション復元</string>
+    <string name="shortcut_restore_long">前回のセッションを再展開</string>
 </resources>

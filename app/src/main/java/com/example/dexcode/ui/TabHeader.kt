@@ -1,14 +1,11 @@
 package com.example.dexcode.ui
 
-import android.app.ActivityManager
-import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -17,14 +14,12 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import com.example.dexcode.MainActivity
 import com.example.dexcode.R
 import com.example.dexcode.data.Connection
 import com.example.dexcode.data.ConnectionStore
 import com.example.dexcode.runtime.RuntimeState
 import com.example.dexcode.tabs.TabHosts
-import com.example.dexcode.tabs.TabKind
 import com.example.dexcode.tabs.TabSpec
 import com.example.dexcode.tabs.WorkspaceHostActivity
 import com.example.dexcode.tabs.WorkspaceTab
@@ -34,7 +29,7 @@ import com.example.dexcode.util.dp
  * The header row of every non-editor tab, built to the same layout as the editor's WorkspaceHeader
  * (docs/tab-layout.md), so switching tabs never moves or restyles the header:
  *
- *   [Connections] [tabs ............] [All windows] [+]  [tab actions] [state pill] [⋯]
+ *   [Windows] [tabs ..........................] [+]  [tab actions] [state pill] [⋯]
  *
  * Narrow windows (< 640dp) swap the tabs for the tab's icon and title, and tab actions that are not
  * marked `compact` move into ⋯. Place [view] with [ConnectionChrome.install] (or [CaptionHeader]) so it
@@ -64,8 +59,7 @@ class TabHeader(
 
     private val strip = TabStrip(host)
     private val scroll = HorizontalScrollView(host).apply { isHorizontalScrollBarEnabled = false; addView(strip.view) }
-    private val home = iconButton(HeaderIcon.CONNECTIONS, host.getString(R.string.header_connections)) { connections() }
-    private val chooser = iconButton(HeaderIcon.WORKSPACES, host.getString(R.string.header_all_workspaces)) { showWindows() }
+    private val home: ImageButton = iconButton(HeaderIcon.CONNECTIONS, host.getString(R.string.header_windows)) { showWindows(home) }
     private val add = iconButton(HeaderIcon.ADD, host.getString(R.string.tab_new) + " (Ctrl+Alt+T)") { host.newTab() }
     private val more = iconButton(HeaderIcon.MORE, host.getString(R.string.header_unified_menu)) { showMore() }
     private val actionBox = LinearLayout(host).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -105,7 +99,6 @@ class TabHeader(
             addView(home, LinearLayout.LayoutParams(dp(36), dp(36)))
             addView(compact, LinearLayout.LayoutParams(0, dp(44), 1f))
             addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
-            addView(chooser, LinearLayout.LayoutParams(dp(28), dp(36)))
             addView(add, LinearLayout.LayoutParams(dp(32), dp(36)))
         }
         addView(workspaces, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(8) })
@@ -186,7 +179,6 @@ class TabHeader(
         if (view.paddingLeft != side) view.setPadding(side, 0, side, 0)
         compact.visibility = if (narrow) View.VISIBLE else View.GONE
         scroll.visibility = if (narrow) View.GONE else View.VISIBLE
-        chooser.visibility = if (narrow) View.GONE else View.VISIBLE
         home.visibility = if (sizing.showHome && !narrow) View.VISIBLE else View.GONE
         add.visibility = if (sizing.showAdd) View.VISIBLE else View.GONE
         actions.forEach { it.button.visibility = if (narrow && !it.compact) View.GONE else View.VISIBLE }
@@ -213,7 +205,7 @@ class TabHeader(
         }
         val tools = listOf(WorkspaceMenu.Action(host.getString(R.string.shortcuts_title), HeaderIcon.KEYBOARD) { shortcuts() })
         val window = buildList {
-            if (home.visibility != View.VISIBLE) add(WorkspaceMenu.Action(host.getString(R.string.connections), HeaderIcon.CONNECTIONS) { connections() })
+            if (home.visibility != View.VISIBLE) add(WorkspaceMenu.Action(host.getString(R.string.header_windows), HeaderIcon.CONNECTIONS) { showWindows(more) })
             if (add.visibility != View.VISIBLE) add(WorkspaceMenu.Action(host.getString(R.string.tab_new), HeaderIcon.ADD, "Ctrl+Alt+T") { host.newTab() })
             add(WorkspaceMenu.Action(host.getString(R.string.new_window), HeaderIcon.WINDOW) { newWindow() })
             if (host.tabs.size > 1) add(WorkspaceMenu.Action(host.getString(R.string.tab_detach), HeaderIcon.WINDOW) { host.detachTab(tab.tabId) })
@@ -229,33 +221,14 @@ class TabHeader(
             ), onDismiss = ::popupClosed)
     }
 
-    /** Every tab of every window, as the editor's "All windows" list. */
-    private fun showWindows() {
-        val windows = RuntimeState.store.snapshotWindows().filter { it.type in TabKind.windowTypes }
+    /** The window list: every window with its sessions, drag targets and "Create new window". */
+    private fun showWindows(anchor: View) {
         openPopups++
-        WorkspaceMenu(host, dark).show(chooser, view.width, menuHeight(),
-            host.getString(R.string.header_all_workspaces), host.getString(R.string.header_workspace_count, windows.size),
-            listOf(WorkspaceMenu.Action(host.getString(R.string.new_window), HeaderIcon.ADD) { newWindow() },
-                WorkspaceMenu.Action(host.getString(R.string.connections), HeaderIcon.CONNECTIONS) { connections() }),
-            listOf(WorkspaceMenu.Section(host.getString(R.string.header_workspace_label), windows.map { window ->
-                WorkspaceMenu.Action(window.title, HeaderIcon.WINDOW, window.phase, selected = window.id == tab.tabId) {
-                    if (window.id != tab.tabId && !TabHosts.focus(window.id)) focusTask(window.taskId)
-                }
-            })), onDismiss = ::popupClosed)
-    }
-
-    private fun focusTask(taskId: Int) {
-        val moved = runCatching {
-            host.getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
-                @Suppress("DEPRECATION")
-                (if (Build.VERSION.SDK_INT >= 29) it.taskInfo.taskId else it.taskInfo.id) == taskId
-            }?.also { it.moveToFront() } != null
-        }.getOrDefault(false)
-        if (!moved) Toast.makeText(host, R.string.header_window_unavailable, Toast.LENGTH_SHORT).show()
+        WindowsPanel(host, dark, ::connections, ::newWindow).show(anchor, view.width, menuHeight(), onDismiss = ::popupClosed)
     }
 
     private fun connections() {
-        host.startActivity(Intent(host, MainActivity::class.java).putExtra(MainActivity.EXTRA_SHOW_CONNECTIONS, true))
+        MainActivity.show(host)
     }
 
     private fun newWindow() {
