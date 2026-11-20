@@ -224,7 +224,6 @@
     <string name="mobile_close_cursor">Close</string>
     <string name="mobile_tools">Editing tools</string>
     <string name="mobile_finish_composition">Finish composing text before using editing controls.</string>
-    <string name="home_running_summary">%1$d windows · %2$d forwards</string>
     <string name="mobile_action_timeout">No response from the editor. Try the action again.</string>
     <string name="server_management">Server management</string>
     <string name="server_target_version">Version, e.g. 4.136.2</string>
@@ -304,10 +303,8 @@
     <string name="launcher_other_windows">Other running windows</string>
     <string name="launcher_bring_front">Bring to front</string>
     <string name="launcher_details">Details</string>
-    <string name="launcher_windows_chip">Windows %1$d</string>
     <string name="launcher_forward_chip">Forward :%1$d</string>
     <string name="launcher_long_press_hint">Long-press a connection to edit its icon and name.</string>
-    <string name="launcher_select_hint">Choose a connection on the left.</string>
     <string name="launcher_connected">Connected</string>
     <string name="launcher_never_used">Not used yet</string>
     <string name="launcher_open_windows">Open windows</string>
@@ -415,6 +412,10 @@
     <plurals name="session_count">
         <item quantity="one">%d session</item>
         <item quantity="other">%d sessions</item>
+    </plurals>
+    <plurals name="forward_count">
+        <item quantity="one">%d forward</item>
+        <item quantity="other">%d forwards</item>
     </plurals>
     <string name="windows_panel_window">Window %1$d</string>
     <string name="windows_panel_this">This window</string>

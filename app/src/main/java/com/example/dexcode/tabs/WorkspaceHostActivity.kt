@@ -130,7 +130,7 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
                 if (tab === target) show(tab).setMaxLifecycle(tab, Lifecycle.State.RESUMED)
                 else hide(tab).setMaxLifecycle(tab, Lifecycle.State.STARTED)
             }
-        }.commitNow()
+        }.commitNowAllowingStateLoss() // A background window may switch tabs (window list, moves); only the saved state is behind.
         selectedId = id
         target.view?.requestApplyInsets()
         target.onTabShown()
@@ -146,7 +146,7 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
             finishAndRemoveTask()
             return
         }
-        supportFragmentManager.beginTransaction().remove(tab).commitNow()
+        supportFragmentManager.beginTransaction().remove(tab).commitNowAllowingStateLoss()
         if (selectedId == id) select(order[index.coerceAtMost(order.lastIndex)]) else TabHosts.changed()
     }
 

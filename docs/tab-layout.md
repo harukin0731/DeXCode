@@ -38,7 +38,7 @@ side │ ⊞ │ tab tab tab ……………………………… │ + │   �
 |---|---|---|
 | Side padding | 8dp, or 16dp when the screen's smallest width is ≥ 600dp (tablet, DeX). This matches the editor, whose Toolbar adds the extra 8dp | — |
 | Windows | 36dp button, 18dp icon | Opens the window list (`WindowsPanel`): a box per window with its sessions, "Create new window" and a Connections button. Sessions are dragged between boxes to move them, or onto "Create new window" to split them off. Hidden below 400dp, and listed in ⋯ instead |
-| Tab strip | Flexible; chips 40dp tall | `TabStrip`: this window's tabs, then the other windows. Click, middle-click, right-click and drag behave as described in `TabStrip` |
+| Tab strip | Flexible; chips 40dp tall | `TabStrip`: this window's tabs only; other windows are reached from the window list. Click, middle-click, right-click and drag behave as described in `TabStrip` |
 | New tab + | 32 × 36dp | Opens a new tab (Ctrl+Alt+T). Hidden below 640dp, and listed in ⋯ instead |
 | Tab actions | 36dp buttons, 18dp icons in the ink color, ripple with 8dp corners | Up to about four. Actions not marked `compact` move into ⋯ on narrow windows |
 | State pill | 32dp tall, 8dp corners, 12sp bold label on the error color (`HeaderStatus` ERROR), no icon | Only while the user needs to act (reconnect, retry). It keeps its label on narrow windows too, as in the editor |
@@ -88,3 +88,9 @@ for list rows.
 2. Lay out the root as `[header.view (48dp)] [content (weight 1)]`, then call `ConnectionChrome.install(root, header.view)`. If the tab has no connection, use `CaptionHeader` with `HeaderBandDrawable`.
 3. Call `header.start()` / `header.stop()` in `onStart` / `onStop`. In `onTabShown`, call `header.render()` and re-apply the window colors.
 4. Build content with the patterns in section 3. Don't add your own title row, close button or margins.
+
+## Dialogs
+
+Dialogs are styled by `AppSurface.style`. On windows narrower than 600dp they are action sheets:
+full width at the bottom edge, rounded top corners, a grab handle, sliding up, content kept above
+the gesture bar. Rows of buttons in dialogs use `FlowRow`, so they wrap instead of running off.

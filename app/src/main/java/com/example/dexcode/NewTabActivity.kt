@@ -148,7 +148,8 @@ class NewTabTab : WorkspaceTab() {
         grid = object : LinearLayout(act) {
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                 super.onSizeChanged(w, h, oldw, oldh)
-                if (w > 0 && columnsFor(w) != columns) post { render() }
+                // Columns and the quick tiles follow the width.
+                if (w > 0 && w != oldw) post { render() }
             }
         }.apply { orientation = LinearLayout.VERTICAL }
 
@@ -216,9 +217,13 @@ class NewTabTab : WorkspaceTab() {
         val from = origin
         if (from != null && query.isEmpty()) {
             originSection.addView(sectionLabel(getString(R.string.tab_add_this_connection) + " · " + from.name))
+            val tiles = actions(from)
+            val available = grid.width.takeIf { it > 0 } ?: (resources.configuration.screenWidthDp * resources.displayMetrics.density).toInt() - dp(40)
+            // 176dp each, narrower when the window cannot fit them side by side.
+            val tileWidth = minOf(dp(176), (available - dp(10) * (tiles.size - 1)) / tiles.size)
             originSection.addView(LinearLayout(act).apply {
-                actions(from).forEachIndexed { index, (kind, label) ->
-                    addView(quickTile(kind, label, from), LinearLayout.LayoutParams(dp(176), -2).apply {
+                tiles.forEachIndexed { index, (kind, label) ->
+                    addView(quickTile(kind, label, from), LinearLayout.LayoutParams(tileWidth, -2).apply {
                         if (index > 0) marginStart = dp(10)
                     })
                 }
@@ -311,9 +316,9 @@ class NewTabTab : WorkspaceTab() {
             addView(LinearLayout(act).apply {
                 setPadding(0, dp(10), 0, 0)
                 actions(connection).forEachIndexed { index, (kind, label) ->
-                    // Several actions share the row evenly; a single one keeps its own width.
+                    // Several actions share the row: each keeps its label width plus an equal share of the rest.
                     val spread = actions(connection).size > 1
-                    addView(chip(kind, label, connection), LinearLayout.LayoutParams(if (spread) 0 else -2, dp(32), if (spread) 1f else 0f).apply { if (index > 0) marginStart = dp(6) })
+                    addView(chip(kind, label, connection), LinearLayout.LayoutParams(-2, dp(32), if (spread) 1f else 0f).apply { if (index > 0) marginStart = dp(6) })
                 }
             })
         }

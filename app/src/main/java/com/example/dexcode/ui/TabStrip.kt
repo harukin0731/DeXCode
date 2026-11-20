@@ -61,21 +61,13 @@ class TabStrip(private val host: WorkspaceHostActivity) {
         val ownTask = host.taskId
         val order = host.tabs.map { it.tabId }
         val own = windows.filter { it.taskId == ownTask && it.id in order }.sortedBy { order.indexOf(it.id) }
-        val others = windows.filter { it.taskId != ownTask && TabKind.forType(it.type) != null }.groupBy { it.taskId }.values.toList()
+        // Other windows are managed in the window list (WindowsPanel); the strip shows this window only.
         val next = listOf(own.map { it.id to it.title to it.phase to it.connectionId?.let(saved::get)?.let(ConnectionAppearance::signature) },
-            others.map { group -> group.map { it.id to it.visibility to it.phase } }, host.selectedId, style.dark, style.onImage, style.ink)
+            host.selectedId, style.dark, style.onImage, style.ink)
         if (next == signature) return
         signature = next
         view.removeAllViews()
         own.forEach { window -> view.addView(chip(window, own, saved, style, icon, ownWindow = true, groupSize = 1), chipParams()) }
-        if (others.isNotEmpty()) {
-            view.addView(View(host).apply { setBackgroundColor(if (style.onImage) Color.argb(90, 255, 255, 255) else style.line) },
-                LinearLayout.LayoutParams(dp(1), dp(24)).apply { leftMargin = dp(6); rightMargin = dp(6) })
-            others.forEach { group ->
-                val shown = group.firstOrNull { it.visibility == "Active" } ?: group.first()
-                view.addView(chip(shown, group, saved, style, icon, ownWindow = false, groupSize = group.size), chipParams())
-            }
-        }
         view.post {
             for (index in 0 until view.childCount) {
                 val tab = view.getChildAt(index)

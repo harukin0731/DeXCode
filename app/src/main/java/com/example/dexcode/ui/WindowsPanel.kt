@@ -74,6 +74,9 @@ class WindowsPanel(
             addView(chipButton(HeaderIcon.CONNECTIONS, host.getString(R.string.connections)) { popup.dismiss(); onConnections() })
         })
         content.addView(ScrollView(host).apply { addView(grid) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        // Always in view, even when the windows scroll: it is a drop target.
+        val create = newWindowBox()
+        content.addView(create, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         popup = PopupWindow(content, width, -2, true).apply {
             elevation = dp(16).toFloat(); isOutsideTouchable = true
             setBackgroundDrawable(shape(tokens.chrome, tokens.line, 16))
@@ -82,7 +85,7 @@ class WindowsPanel(
         render()
         content.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         // Header + boxes, capped to the window; the boxes scroll inside.
-        val natural = content.getChildAt(0).measuredHeight + measureGrid(width) + dp(24)
+        val natural = content.getChildAt(0).measuredHeight + measureGrid(width) + create.measuredHeight + dp(32)
         popup.height = minOf(natural, (availableHeight - dp(16)).coerceAtLeast(dp(220)))
         TabHosts.addListener(changed)
         RuntimeState.store.addListener(changed)
@@ -120,7 +123,6 @@ class WindowsPanel(
                 }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
-        grid.addView(newWindowBox(), LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun windowBox(window: WorkspaceHostActivity, number: Int, saved: Map<String, Connection>,
@@ -185,6 +187,15 @@ class WindowsPanel(
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(ImageView(host).apply { setImageDrawable(HeaderIconDrawable(HeaderIcon.STATUS, HeaderStatus.color(state, tokens.dark), dp(12))) },
                 LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginStart = dp(8) })
+            // Narrow windows have no tab strip, so tabs are closed here too.
+            addView(ImageView(host).apply {
+                setImageDrawable(HeaderIconDrawable(HeaderIcon.CLOSE, tokens.muted, dp(14)))
+                scaleType = ImageView.ScaleType.CENTER
+                contentDescription = host.getString(R.string.tab_close) + " · " + first; tooltipText = host.getString(R.string.tab_close)
+                background = ripple(Color.TRANSPARENT, 16)
+                isFocusable = true
+                setOnClickListener { window.closeTab(tab.tabId) }
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(4) })
             contentDescription = "$first · $second · ${host.getString(state.label)}"
             tooltipText = host.getString(R.string.windows_panel_drag_hint)
             isFocusable = true

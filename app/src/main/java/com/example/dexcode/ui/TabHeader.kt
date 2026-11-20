@@ -72,6 +72,13 @@ class TabHeader(
     private val compactSubtitle = TextView(host).apply {
         textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setTextColor(muted)
     }
+    /** "3": how many tabs this window holds, next to the narrow title. */
+    private val compactCount = TextView(host).apply {
+        textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(ink)
+        minWidth = dp(20); setPadding(dp(6), 0, dp(6), 0)
+        background = GradientDrawable().apply { setColor(Color.argb(if (dark) 60 else 30, 127, 170, 255)); cornerRadius = dp(10).toFloat() }
+        visibility = View.GONE
+    }
     private val compact = LinearLayout(host).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), 0, dp(8), 0)
@@ -82,6 +89,18 @@ class TabHeader(
             setPadding(dp(10), 0, dp(6), 0)
             addView(compactTitle); addView(compactSubtitle)
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(compactCount, LinearLayout.LayoutParams(-2, dp(20)).apply { marginEnd = dp(2) })
+        addView(ImageView(host).apply { setImageDrawable(HeaderIconDrawable(HeaderIcon.WORKSPACES, ink, dp(16))) },
+            LinearLayout.LayoutParams(dp(16), dp(16)))
+        // Narrow windows have no tab strip: the title opens the window list, where tabs are switched,
+        // moved and closed.
+        background = RippleDrawable(ColorStateList.valueOf(0x337faaff), GradientDrawable().apply {
+            setColor(Color.TRANSPARENT); cornerRadius = dp(8).toFloat()
+        }, null)
+        isFocusable = true
+        contentDescription = host.getString(R.string.header_windows)
+        tooltipText = contentDescription
+        setOnClickListener { showWindows(this) }
     }
 
     private var narrow = false
@@ -165,6 +184,9 @@ class TabHeader(
     }
 
     fun render() {
+        val count = host.tabs.size
+        compactCount.text = String.format(java.util.Locale.getDefault(), "%d", count)
+        compactCount.visibility = if (count > 1) View.VISIBLE else View.GONE
         val saved = ConnectionStore(host).getAll().associateBy { it.id }
         strip.render(RuntimeState.store.snapshotWindows(), saved,
             TabStrip.Style(dark, ink, muted, surface.raised, surface.line, onImage)) { owner: Connection, size -> ConnectionIcons.drawable(host, owner, size) }

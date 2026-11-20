@@ -72,7 +72,6 @@ class LauncherScreen(
     private var decorImage: Bitmap? = null
     private val iconImages = mutableMapOf<String, Bitmap?>()
     private lateinit var listColumn: LinearLayout
-    private var detailPane: LinearLayout? = null
     private val summaries = mutableListOf<TextView>()
     private var lastSnapshot: Any? = null
     var searchField: EditText? = null
@@ -88,12 +87,11 @@ class LauncherScreen(
     // ---------- building ----------
 
     fun build(): View {
-        wide = activity.resources.configuration.screenWidthDp >= 900
+        wide = activity.resources.configuration.screenWidthDp >= 600
         decor = LauncherDecor.load(activity)
         decorImage = if (decor.mode == LauncherDecor.Mode.IMAGE)
             ConnectionImages.load(activity.applicationContext, LauncherDecor.IMAGE_OWNER, ConnectionImages.Slot.BACKDROP, decor.imageVersion) else null
         summaries.clear()
-        detailPane = null
         lastSnapshot = null
         val root = FrameLayout(activity).apply { setBackgroundColor(surface.background) }
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
@@ -111,6 +109,8 @@ class LauncherScreen(
                 if (decor.darkStatusIcons(surface.dark)) WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS else 0, mask)
         }
         refresh()
+        // A rebuilt page (resize, theme, new intent) replaces the content view; ask for the bars again.
+        root.post { ViewCompat.requestApplyInsets(root) }
         return root
     }
 
@@ -294,39 +294,129 @@ class LauncherScreen(
                 addView(text(activity.getString(R.string.app_name), 19f, heroInk, bold = true))
                 addView(text("", 12f, heroMuted).also { summaries += it })
             })
-            addView(searchInput(onTop = decor.lightInk), LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(16) })
+            addView(searchInput(onTop = decor.lightInk), LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(12) })
             addView(iconButton(HeaderIcon.THEME, activity.getString(R.string.launcher_decor), heroInk) { editDecor() },
                 LinearLayout.LayoutParams(dp(44), dp(44)))
             val more = iconButton(HeaderIcon.MORE, activity.getString(R.string.launcher_menu), heroInk) {}
             more.setOnClickListener { showMenu(more) }
             addView(more, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(8) })
-            addView(pillButton(activity.getString(R.string.add_connection), primary = true) { actions.create(Kind.SSH) })
+            // Narrower windows keep the search field usable: "Add connection" shrinks to its icon.
+            if (activity.resources.configuration.screenWidthDp >= 760) {
+                addView(pillButton(activity.getString(R.string.add_connection), primary = true) { actions.create(Kind.SSH) })
+            } else addView(iconButton(HeaderIcon.ADD, activity.getString(R.string.add_connection), Color.WHITE) { actions.create(Kind.SSH) }.apply {
+                background = ripple(surface.accentFill, 22)
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         column.addView(top, LinearLayout.LayoutParams(-1, dp(72)))
-        val body = LinearLayout(activity)
-        listColumn = LinearLayout(activity).apply {
+        // A centered page of cards, like the new tab's speed dial; details open as a dialog.
+        listColumn = object : LinearLayout(activity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val max = dp(1280)
+                val spec = if (MeasureSpec.getSize(widthMeasureSpec) > max) MeasureSpec.makeMeasureSpec(max, MeasureSpec.EXACTLY) else widthMeasureSpec
+                super.onMeasure(spec, heightMeasureSpec)
+            }
+            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                super.onSizeChanged(w, h, oldw, oldh)
+                if (w > 0 && columnsFor(w) != gridColumns) post { lastSnapshot = null; refresh() }
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(14), dp(24))
+            setPadding(dp(24), dp(12), dp(24), dp(32))
         }
-        val leftScroll = ScrollView(activity).apply { addView(listColumn) }
-        scrollView = leftScroll
-        body.addView(leftScroll, LinearLayout.LayoutParams(dp(420), -1))
-        body.addView(View(activity).apply { setBackgroundColor(surface.line) }, LinearLayout.LayoutParams(dp(1), -1))
-        val detail = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(32), dp(24), dp(32), dp(32))
+        val scroll = ScrollView(activity).apply {
+            isFillViewport = true
+            addView(FrameLayout(activity).apply { addView(listColumn, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL)) })
         }
-        detailPane = detail
-        body.addView(ScrollView(activity).apply { addView(detail) }, LinearLayout.LayoutParams(0, -1, 1f))
-        column.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        scrollView = scroll
+        column.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(-1, -1))
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             top.setPadding(dp(20) + bars.left, bars.top, dp(16) + bars.right, 0)
             top.layoutParams = top.layoutParams.apply { height = dp(72) + bars.top }
-            body.setPadding(bars.left, 0, bars.right, maxOf(bars.bottom, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom))
+            scroll.setPadding(bars.left, 0, bars.right, maxOf(bars.bottom, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom))
+            scroll.clipToPadding = false
             insets
         }
+    }
+
+    private var gridColumns = 1
+    private fun columnsFor(width: Int) = ((width - dp(48)) / dp(280)).coerceIn(1, 4)
+
+    /** Lays [items] out in rows of [gridColumns] equal cells. */
+    private fun grid(items: List<View>) {
+        items.chunked(gridColumns).forEach { row ->
+            listColumn.addView(LinearLayout(activity).apply {
+                row.forEachIndexed { index, view -> addView(view, LinearLayout.LayoutParams(0, -2, 1f).apply { if (index > 0) marginStart = dp(12) }) }
+                repeat(gridColumns - row.size) { addView(View(activity), LinearLayout.LayoutParams(0, 0, 1f).apply { marginStart = dp(12) }) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        }
+    }
+
+    /**
+     * A connection card for the wide grid: header picture (or color) band, icon, name, target, state,
+     * and what it opens. The card opens the editor (or shows its window); ⓘ shows the details.
+     */
+    private fun gridCard(connection: Connection, windows: List<RuntimeWindow>, data: Snapshot): View {
+        val bandHeight = dp(72)
+        val state = state(windows)
+        val band = View(activity).apply {
+            background = BackdropFadeDrawable(backdropImage(connection), connection.backdropDim, backdropTint(connection), surface.card, bandHeight)
+        }
+        val body = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(44), dp(14), dp(12))
+            addView(LinearLayout(activity).apply {
+                gravity = Gravity.BOTTOM
+                addView(ImageView(activity).apply { setImageDrawable(icon(connection, 44)) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                addView(View(activity), LinearLayout.LayoutParams(0, 0, 1f))
+                state?.let { addView(badge(it), LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(2) }) }
+            })
+            addView(text(connection.name, 16f, surface.ink, bold = true).apply { setPadding(0, dp(8), 0, 0) })
+            addView(mono(target(connection)))
+            addView(LinearLayout(activity).apply {
+                setPadding(0, dp(10), 0, 0)
+                val chips = buildList {
+                    add(Triple(HeaderIcon.WINDOW, activity.getString(if (windows.isEmpty()) R.string.tab_add_editor else R.string.launcher_bring_front)) {
+                        if (windows.isEmpty()) actions.open(connection) else focus(windows.first())
+                    })
+                    if (connection.kind == Kind.SSH) {
+                        add(Triple(HeaderIcon.TERMINAL, activity.getString(R.string.tab_terminal)) { actions.terminal(connection) })
+                        add(Triple(HeaderIcon.FOLDER, activity.getString(R.string.tab_files)) { actions.files(connection) })
+                    }
+                }
+                chips.forEachIndexed { index, (chipIcon, label, run) ->
+                    val spread = chips.size > 1
+                    addView(cardChip(chipIcon, label, connection.name, run),
+                        LinearLayout.LayoutParams(-2, dp(32), if (spread) 1f else 0f).apply { if (index > 0) marginStart = dp(6) })
+                }
+            })
+        }
+        return FrameLayout(activity).apply {
+            background = RippleDrawable(ColorStateList.valueOf(0x337faaff), shape(surface.card, 16, surface.line), null)
+            clipToOutline = true
+            isFocusable = true
+            contentDescription = "${connection.name} · ${kindLabel(connection)}"; tooltipText = target(connection)
+            addView(band, FrameLayout.LayoutParams(-1, bandHeight))
+            addView(body, FrameLayout.LayoutParams(-1, -2))
+            addView(iconButton(HeaderIcon.INFO, activity.getString(R.string.launcher_details) + " · " + connection.name, Color.WHITE) {
+                showDetailDialog(connection, data)
+            }.apply { background = ripple(Color.argb(70, 0, 0, 0), 18) }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(8), 0) })
+            setOnClickListener { if (windows.isEmpty()) actions.open(connection) else focus(windows.first()) }
+            setOnLongClickListener { actions.edit(connection); true }
+        }
+    }
+
+    private fun cardChip(chipIcon: HeaderIcon, label: String, name: String, run: () -> Unit) = TextView(activity).apply {
+        text = label; textSize = 12f; setTextColor(surface.ink); gravity = Gravity.CENTER
+        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(8), 0, dp(8), 0)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(HeaderIconDrawable(chipIcon, surface.accent, dp(14)), null, null, null)
+        compoundDrawablePadding = dp(5)
+        background = ripple(surface.raised, 16)
+        isFocusable = true
+        contentDescription = "$label · $name"
+        setOnClickListener { run() }
     }
 
     // ---------- data ----------
@@ -374,13 +464,17 @@ class LauncherScreen(
     private val backdrops = mutableMapOf<String, Bitmap?>()
 
     /** The connection's header picture faded in behind the top of its details, or its color as a wash. */
-    private fun detailBackdrop(connection: Connection, heightDp: Int): BackdropFadeDrawable {
-        val image = if (connection.backdropVersion == 0L) null else backdrops.getOrPut("${connection.id}|${connection.backdropVersion}") {
+    private fun detailBackdrop(connection: Connection, heightDp: Int) =
+        BackdropFadeDrawable(backdropImage(connection), connection.backdropDim, backdropTint(connection), surface.background, dp(heightDp), cover = .45f)
+
+    private fun backdropImage(connection: Connection) = if (connection.backdropVersion == 0L) null
+        else backdrops.getOrPut("${connection.id}|${connection.backdropVersion}") {
             ConnectionImages.load(activity.applicationContext, connection.id, ConnectionImages.Slot.BACKDROP, connection.backdropVersion)
         }
+
+    private fun backdropTint(connection: Connection): Int {
         val tint = ConnectionAppearance.palette[ConnectionAppearance.resolve(connection).color].first
-        return BackdropFadeDrawable(image, connection.backdropDim, if (surface.dark) lighten(tint) else tint,
-            surface.background, dp(heightDp), cover = .45f)
+        return if (surface.dark) lighten(tint) else tint
     }
 
     private fun lighten(color: Int) = Color.rgb((Color.red(color) + 255) / 2, (Color.green(color) + 255) / 2, (Color.blue(color) + 255) / 2)
@@ -420,26 +514,28 @@ class LauncherScreen(
         val data = snapshot()
         val sessions = SessionHistory.recent(activity).take(3)
         val signature = listOf(data.connections, data.windows, data.forwards, filter, selectedId, sessions.map { it.id to it.updatedAt })
-        summaries.forEach { it.text = activity.getString(R.string.home_running_summary, data.windows.size, data.forwards.size) }
+        summaries.forEach { it.text = data.windows.map { it.taskId }.distinct().size.let { windows -> activity.getString(R.string.windows_panel_summary, activity.resources.getQuantityString(R.plurals.window_count, windows, windows), activity.resources.getQuantityString(R.plurals.forward_count, data.forwards.size, data.forwards.size)) } }
         if (signature == lastSnapshot) return
         lastSnapshot = signature
         listColumn.removeAllViews()
         if (data.connections.isEmpty()) {
             listColumn.addView(emptyState())
-            detailPane?.removeAllViews()
             return
         }
         val byConnection = data.windows.groupBy { it.connectionId }
         val sorted = data.connections.filter(::matches).sortedWith(
             compareByDescending<Connection> { it.lastUsedAt }.thenBy { it.name.lowercase(Locale.getDefault()) })
         if (wide) {
-            if (selectedId == null || data.connections.none { it.id == selectedId }) selectedId = sorted.firstOrNull()?.id
-            recentSessions(sessions, data.connections)
+            gridColumns = columnsFor(listColumn.width.takeIf { it > 0 } ?: minOf(dp(1280), activity.resources.displayMetrics.widthPixels))
+            if (sessions.isNotEmpty() && filter.isBlank()) {
+                sectionTitle(R.string.launcher_recent_sessions)
+                val byId = data.connections.associateBy { it.id }
+                grid(sessions.map { sessionCard(it, byId) })
+            }
             sectionTitle(R.string.launcher_recent)
             if (sorted.isEmpty()) listColumn.addView(text(activity.getString(R.string.home_no_matches), 14f, surface.muted).apply { setPadding(dp(4), dp(12), 0, 0) })
-            sorted.forEach { listColumn.addView(wideRow(it, state(byConnection[it.id].orEmpty())), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }) }
+            grid(sorted.map { gridCard(it, byConnection[it.id].orEmpty(), data) })
             otherWindows(byConnection[null].orEmpty())
-            renderDetail(data.connections.firstOrNull { it.id == selectedId }, data)
         } else {
             val running = data.connections.filter { byConnection[it.id].orEmpty().isNotEmpty() }
             if (running.isNotEmpty() || byConnection[null].orEmpty().isNotEmpty()) {
@@ -555,7 +651,7 @@ class LauncherScreen(
             })
             addView(LinearLayout(activity).apply {
                 setPadding(0, dp(12), 0, 0)
-                addView(chip(activity.getString(R.string.launcher_windows_chip, windows.size)))
+                addView(chip(activity.resources.getQuantityString(R.plurals.session_count, windows.size, windows.size)))
                 forwards.filter { !it.editor && it.remotePort != null }.take(2).forEach { addView(chip(activity.getString(R.string.launcher_forward_chip, it.remotePort!!))) }
             })
             addView(LinearLayout(activity).apply {
@@ -592,7 +688,6 @@ class LauncherScreen(
                     addView(LinearLayout(activity).apply {
                         gravity = Gravity.CENTER_VERTICAL
                         addView(text(connection.name, 15f, surface.ink, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
-                        state(byConnection[connection.id].orEmpty())?.let { addView(badge(it), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) }) }
                     })
                     addView(text("${kindLabel(connection)} · ${lastUsed(connection)}", 12f, surface.muted))
                 }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -609,28 +704,7 @@ class LauncherScreen(
         }
     }
 
-    private fun wideRow(connection: Connection, state: HeaderStatus.State?) = LinearLayout(activity).apply {
-        val selected = connection.id == selectedId
-        gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(72); setPadding(dp(14), dp(12), dp(14), dp(12))
-        background = ripple(surface.card, 14, if (selected) surface.accent else surface.line)
-        if (selected) (background as RippleDrawable).getDrawable(0).let { (it as GradientDrawable).setStroke(dp(2), surface.accent) }
-        isFocusable = true; isSelected = selected
-        contentDescription = "${connection.name} · ${kindLabel(connection)}"
-        setOnClickListener { selectedId = connection.id; refresh() }
-        setOnLongClickListener { actions.edit(connection); true }
-        addView(ImageView(activity).apply { setImageDrawable(icon(connection, 42)) }, LinearLayout.LayoutParams(dp(42), dp(42)))
-        addView(LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
-            addView(LinearLayout(activity).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(text(connection.name, 15f, surface.ink, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
-                state?.let { addView(badge(it), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) }) }
-            })
-            addView(mono(target(connection)))
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-    }
-
-    // ---------- details (right pane on DeX, a dialog on phones) ----------
+    // ---------- details (a dialog; an action sheet on phones) ----------
 
     private fun showDetailDialog(connection: Connection, data: Snapshot) {
         val backdrop = detailBackdrop(connection, 240)
@@ -654,19 +728,6 @@ class LauncherScreen(
             .setPositiveButton(android.R.string.ok, null).show().also { surface.style(it) }
     }
 
-    private fun renderDetail(connection: Connection?, data: Snapshot) {
-        val pane = detailPane ?: return
-        pane.removeAllViews()
-        val backdrop = connection?.let { detailBackdrop(it, 400) }
-        pane.background = backdrop
-        pane.setPadding(dp(32), dp(if (backdrop?.hasImage == true) 132 else 28), dp(32), dp(32))
-        if (connection == null) {
-            pane.addView(text(activity.getString(R.string.launcher_select_hint), 15f, surface.muted).apply { setPadding(0, dp(40), 0, 0) })
-            return
-        }
-        detailInto(pane, connection, data, columns = 2) {}
-    }
-
     private fun detailInto(pane: LinearLayout, connection: Connection, data: Snapshot, columns: Int, done: () -> Unit) {
         val windows = data.windows.filter { it.connectionId == connection.id }
         val windowIds = windows.map { it.id }.toSet()
@@ -684,8 +745,8 @@ class LauncherScreen(
                 addView(mono(target(connection)).apply { textSize = 13f })
             }, LinearLayout.LayoutParams(0, -2, 1f))
         })
-        pane.addView(LinearLayout(activity).apply {
-            gravity = Gravity.CENTER_VERTICAL
+        // The actions wrap onto more lines in a narrow dialog or a phone sheet.
+        pane.addView(FlowRow(activity, dp(8)).apply {
             setPadding(0, dp(16), 0, dp(4))
             addView(iconButton(HeaderIcon.EDIT, activity.getString(R.string.edit), surface.muted) { done(); actions.edit(connection) }.apply {
                 background = ripple(surface.card, 22, surface.line)

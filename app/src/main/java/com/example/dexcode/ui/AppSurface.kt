@@ -31,11 +31,70 @@ class AppSurface(private val context: Context, val dark: Boolean) {
     fun dialogTitle(value: String)=label(value,20f).apply {
         setTypeface(null,Typeface.BOLD);setPadding(context.dp(24),context.dp(20),context.dp(24),context.dp(6))
     }
+    /**
+     * Styles a shown dialog. On phones (narrower than 600dp) it becomes an action sheet: full width,
+     * attached to the bottom edge with a grab handle, sliding up; elsewhere a centered card.
+     */
     fun style(dialog: androidx.appcompat.app.AlertDialog) {
-        dialog.window?.setBackgroundDrawable(shape(background,24,false))
+        val window=dialog.window
+        if(window!=null && context.resources.configuration.screenWidthDp<SHEET_BELOW_DP) {
+            window.setBackgroundDrawable(SheetBackground(background,line,muted,context.dp(24).toFloat(),context.resources.displayMetrics.density))
+            window.setGravity(Gravity.BOTTOM)
+            window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            window.setWindowAnimations(com.example.dexcode.R.style.SheetAnimation)
+            val decor=window.decorView
+            // The sheet reaches the bottom edge, its content stays above the gesture bar and below the
+            // grab handle, and a sheet as tall as the screen keeps clear of the status bar.
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false)
+            if(android.os.Build.VERSION.SDK_INT>=30) window.attributes=window.attributes.apply { fitInsetsTypes=0 }
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor){view,insets->
+                val bars=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.ime())
+                val screen=view.rootView.resources.displayMetrics.heightPixels
+                val tall=view.height>0 && view.height>=screen-bars.top-context.dp(8)
+                view.setPadding(0,context.dp(14)+if(tall)bars.top else 0,0,bars.bottom); insets
+            }
+            decor.addOnLayoutChangeListener{view,_,top,_,bottom,_,oldTop,_,oldBottom->
+                if(bottom-top!=oldBottom-oldTop)view.requestApplyInsets()
+            }
+            decor.requestApplyInsets()
+            // The enter animation has already run by the time a shown dialog is styled; slide in here.
+            decor.post {
+                decor.translationY=decor.height.toFloat()
+                decor.animate().translationY(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            }
+        } else window?.setBackgroundDrawable(shape(background,24,false))
         listOf(android.content.DialogInterface.BUTTON_POSITIVE,android.content.DialogInterface.BUTTON_NEGATIVE,
             android.content.DialogInterface.BUTTON_NEUTRAL).forEach {dialog.getButton(it)?.setTextColor(accent)}
     }
+
+    /** True where dialogs open as action sheets. */
+    val sheets get()=context.resources.configuration.screenWidthDp<SHEET_BELOW_DP
+
+    /** Rounded top corners, a hairline on top and a centered grab handle. */
+    private class SheetBackground(private val color: Int, private val border: Int, private val handle: Int,
+                                  private val radius: Float, private val density: Float): android.graphics.drawable.Drawable() {
+        private val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val path=android.graphics.Path()
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b=bounds
+            path.reset()
+            path.addRoundRect(android.graphics.RectF(b), floatArrayOf(radius,radius,radius,radius,0f,0f,0f,0f), android.graphics.Path.Direction.CW)
+            paint.style=android.graphics.Paint.Style.FILL; paint.color=color
+            canvas.drawPath(path,paint)
+            paint.style=android.graphics.Paint.Style.STROKE; paint.strokeWidth=density; paint.color=border
+            canvas.drawPath(path,paint)
+            paint.style=android.graphics.Paint.Style.FILL; paint.color=Color.argb(110,Color.red(handle),Color.green(handle),Color.blue(handle))
+            val w=36*density; val h=4*density; val top=b.top+8*density
+            canvas.drawRoundRect(b.exactCenterX()-w/2,top,b.exactCenterX()+w/2,top+h,h/2,h/2,paint)
+        }
+        override fun setAlpha(alpha: Int)=Unit
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?)=Unit
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun getOpacity()=android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    companion object { const val SHEET_BELOW_DP=600 }
     /** A text field with its label above and an optional helper below; it grows with the font scale. */
     fun input(hintText: String = "", value: String = "", mono: Boolean = false)=android.widget.EditText(context).apply {
         hint=hintText;setText(value);setSingleLine(true);textSize=15f

@@ -224,7 +224,6 @@
     <string name="mobile_close_cursor">閉じる</string>
     <string name="mobile_tools">編集ツール</string>
     <string name="mobile_finish_composition">文字の変換を確定してから操作してください。</string>
-    <string name="home_running_summary">%1$d 個のウィンドウ・%2$d 件の転送</string>
     <string name="mobile_action_timeout">エディターから応答がありません。もう一度操作してください。</string>
     <string name="server_management">サーバー管理</string>
     <string name="server_target_version">変更先の版（例：4.136.2）</string>
@@ -304,10 +303,8 @@
     <string name="launcher_other_windows">その他の実行中ウィンドウ</string>
     <string name="launcher_bring_front">前面へ</string>
     <string name="launcher_details">詳細</string>
-    <string name="launcher_windows_chip">ウィンドウ %1$d</string>
     <string name="launcher_forward_chip">フォワード :%1$d</string>
     <string name="launcher_long_press_hint">長押しでアイコンや名前を変更できます</string>
-    <string name="launcher_select_hint">左の一覧から接続を選んでください</string>
     <string name="launcher_connected">接続中</string>
     <string name="launcher_never_used">未使用</string>
     <string name="launcher_open_windows">開いているウィンドウ</string>
@@ -413,6 +410,9 @@
     </plurals>
     <plurals name="session_count">
         <item quantity="other">%d 個のセッション</item>
+    </plurals>
+    <plurals name="forward_count">
+        <item quantity="other">%d 件の転送</item>
     </plurals>
     <string name="windows_panel_window">ウィンドウ %1$d</string>
     <string name="windows_panel_this">このウィンドウ</string>
