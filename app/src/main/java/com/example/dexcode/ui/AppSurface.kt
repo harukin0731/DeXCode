@@ -44,6 +44,21 @@ class AppSurface(private val context: Context, val dark: Boolean) {
         minHeight=context.dp(48);setPadding(context.dp(14),context.dp(10),context.dp(14),context.dp(10))
         background=shape(card,12)
     }
+    /**
+     * The one retry / reconnect control every screen uses: icon and label in a compact filled pill,
+     * sized to its text instead of stretching across the window.
+     */
+    fun retryButton(value: String, action: ()->Unit)=label(value,14f).apply {
+        gravity=Gravity.CENTER_VERTICAL;minimumHeight=context.dp(44);minHeight=context.dp(44)
+        setPadding(context.dp(14),0,context.dp(18),0)
+        setTypeface(null,Typeface.BOLD);setTextColor(Color.WHITE)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(HeaderIconDrawable(HeaderIcon.RELOAD,Color.WHITE,context.dp(18)),null,null,null)
+        compoundDrawablePadding=context.dp(8)
+        background=RippleDrawable(ColorStateList.valueOf(0x33ffffff),GradientDrawable().apply {
+            setColor(accentFill);cornerRadius=context.dp(22).toFloat()
+        },null)
+        isFocusable=true;setOnClickListener{action()}
+    }
     fun shape(color: Int=card, radius: Int=16, border: Boolean=true)=GradientDrawable().apply {
         setColor(color);cornerRadius=context.dp(radius).toFloat();if(border)setStroke(context.dp(1),line)
     }

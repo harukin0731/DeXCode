@@ -246,6 +246,26 @@ class SshSessionManager(
         }
     }
 
+    /**
+     * Opens an interactive login shell on a pseudo-terminal, started in the connection's workspace folder
+     * when it exists. The caller owns the channel: read its input stream, write keys to its output stream.
+     */
+    fun openTerminal(cols: Int, rows: Int): ChannelExec {
+        val ssh = checkNotNull(session?.takeIf { connected }) { "SSH is disconnected" }
+        val channel = ssh.openChannel("exec") as ChannelExec
+        channel.setPty(true)
+        channel.setPtyType("xterm-256color", cols, rows, 0, 0)
+        channel.setEnv("COLORTERM", "truecolor")
+        channel.setCommand(terminalCommand(connection.workspacePath))
+        try {
+            channel.connect(15_000)
+            return channel
+        } catch (error: Exception) {
+            channel.disconnect()
+            throw error
+        }
+    }
+
     fun <T> withSftp(action: (com.jcraft.jsch.ChannelSftp) -> T): T {
         val channel = openSftp()
         try {
@@ -615,6 +635,23 @@ class SshSessionManager(
     }
 
     companion object {
+        /**
+         * `cd` into the workspace (keeping `~/` expandable) and replace the command with a login shell,
+         * so the session behaves like a plain `ssh host` but starts in the project folder.
+         */
+        fun terminalCommand(workspacePath: String): String {
+            val path = workspacePath.trim()
+            val target = when {
+                path.isEmpty() || path == "~" -> null
+                path.startsWith("~/") -> "~/" + quote(path.removePrefix("~/"))
+                else -> quote(path)
+            }
+            val cd = if (target == null) "" else "cd $target 2>/dev/null || cd; "
+            return cd + "exec \"\${SHELL:-/bin/sh}\" -l"
+        }
+
+        private fun quote(value: String) = "'${value.replace("'", "'\\''")}'"
+
         private const val MAX_ERROR_LENGTH = 4_000
         private const val EXTENSIONS_GALLERY_JSON =
             "{\"serviceUrl\":\"https://marketplace.visualstudio.com/_apis/public/gallery\",\"cacheUrl\":\"https://vscode.blob.core.windows.net/gallery/index\",\"itemUrl\":\"https://marketplace.visualstudio.com/items\"}"

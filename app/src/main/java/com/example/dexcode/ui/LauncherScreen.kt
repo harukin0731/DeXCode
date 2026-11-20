@@ -57,6 +57,7 @@ class LauncherScreen(
         fun edit(connection: Connection)
         fun create(kind: Kind)
         fun files(connection: Connection)
+        fun terminal(connection: Connection)
         fun export()
         fun pickLauncherImage(onVersion: (Long) -> Unit)
     }
@@ -333,6 +334,20 @@ class LauncherScreen(
         return ConnectionIconDrawable(ConnectionAppearance.resolve(connection), image, dp(sizeDp))
     }
 
+    private val backdrops = mutableMapOf<String, Bitmap?>()
+
+    /** The connection's header picture faded in behind the top of its details, or its color as a wash. */
+    private fun detailBackdrop(connection: Connection, heightDp: Int): BackdropFadeDrawable {
+        val image = if (connection.backdropVersion == 0L) null else backdrops.getOrPut("${connection.id}|${connection.backdropVersion}") {
+            ConnectionImages.load(activity.applicationContext, connection.id, ConnectionImages.Slot.BACKDROP, connection.backdropVersion)
+        }
+        val tint = ConnectionAppearance.palette[ConnectionAppearance.resolve(connection).color].first
+        return BackdropFadeDrawable(image, connection.backdropDim, if (surface.dark) lighten(tint) else tint,
+            surface.background, dp(heightDp), cover = .45f)
+    }
+
+    private fun lighten(color: Int) = Color.rgb((Color.red(color) + 255) / 2, (Color.green(color) + 255) / 2, (Color.blue(color) + 255) / 2)
+
     private fun target(connection: Connection) = if (connection.kind == Kind.SSH)
         "${connection.sshUsername}@${connection.sshHost} · ${connection.workspacePath.ifBlank { "~" }}"
     else ConnectionDiagnostics.safeTarget(connection.url).substringBefore(" (")
@@ -500,6 +515,9 @@ class LauncherScreen(
                     })
                     addView(text("${kindLabel(connection)} · ${lastUsed(connection)}", 12f, surface.muted))
                 }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (connection.kind == Kind.SSH) addView(iconButton(HeaderIcon.TERMINAL, activity.getString(R.string.launcher_terminal), surface.muted) {
+                    actions.terminal(connection)
+                }, LinearLayout.LayoutParams(dp(44), dp(44)))
                 if (connection.kind == Kind.SSH) addView(iconButton(HeaderIcon.FOLDER, activity.getString(R.string.home_open_files), surface.muted) {
                     actions.files(connection)
                 }, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -534,16 +552,33 @@ class LauncherScreen(
     // ---------- details (right pane on DeX, a dialog on phones) ----------
 
     private fun showDetailDialog(connection: Connection, data: Snapshot) {
-        val holder = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(8)) }
+        val backdrop = detailBackdrop(connection, 240)
+        val holder = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(if (backdrop.hasImage) 96 else 20), dp(20), dp(8))
+            background = backdrop
+        }
         lateinit var dialog: AlertDialog
         detailInto(holder, connection, data, columns = 1) { dialog.dismiss() }
-        dialog = AlertDialog.Builder(activity).setView(ScrollView(activity).apply { addView(holder) })
+        val scroll = ScrollView(activity).apply {
+            addView(holder)
+            // Round the picture's top corners to the dialog's.
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) =
+                    outline.setRoundRect(0, 0, view.width, view.height + dp(24), dp(24).toFloat())
+            }
+            clipToOutline = true
+        }
+        dialog = AlertDialog.Builder(activity).setView(scroll)
             .setPositiveButton(android.R.string.ok, null).show().also { surface.style(it) }
     }
 
     private fun renderDetail(connection: Connection?, data: Snapshot) {
         val pane = detailPane ?: return
         pane.removeAllViews()
+        val backdrop = connection?.let { detailBackdrop(it, 400) }
+        pane.background = backdrop
+        pane.setPadding(dp(32), dp(if (backdrop?.hasImage == true) 132 else 28), dp(32), dp(32))
         if (connection == null) {
             pane.addView(text(activity.getString(R.string.launcher_select_hint), 15f, surface.muted).apply { setPadding(0, dp(40), 0, 0) })
             return
@@ -576,6 +611,9 @@ class LauncherScreen(
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(8) })
             if (connection.kind == Kind.SSH) addView(pillButton(activity.getString(R.string.home_open_files), primary = false) {
                 done(); actions.files(connection)
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            if (connection.kind == Kind.SSH) addView(pillButton(activity.getString(R.string.launcher_terminal), primary = false) {
+                done(); actions.terminal(connection)
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
             addView(pillButton(activity.getString(R.string.new_window), primary = false) { done(); actions.open(connection) },
                 LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })

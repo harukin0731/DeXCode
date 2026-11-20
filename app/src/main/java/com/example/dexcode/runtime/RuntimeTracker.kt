@@ -20,6 +20,7 @@ object RuntimeTracker : Application.ActivityLifecycleCallbacks {
             is SshCodeActivity -> "SSH workspace"
             is CodeActivity -> "Web editor"
             is PortActivity -> "Web / port window"
+            is com.example.dexcode.TerminalActivity -> "SSH terminal"
             else -> return
         }
         val connectionId = activity.intent.getStringExtra(CodeActivity.EXTRA_CONNECTION_ID)

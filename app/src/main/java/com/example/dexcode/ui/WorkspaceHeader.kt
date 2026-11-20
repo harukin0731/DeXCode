@@ -573,6 +573,9 @@ class WorkspaceHeader(
         val windowItems = buildList {
             if (!currentSizing.showHome) add(menuAction(R.string.connections, HeaderIcon.CONNECTIONS) { connections() })
             if (!currentSizing.showAdd) add(menuAction(R.string.new_window, HeaderIcon.ADD) { newWindow() })
+            connection?.takeIf { it.kind == com.example.dexcode.data.Kind.SSH }?.let { ssh ->
+                add(menuAction(R.string.terminal_label, HeaderIcon.TERMINAL) { com.example.dexcode.TerminalActivity.open(activity, ssh.id) })
+            }
             add(WorkspaceMenu.Action(activity.getString(R.string.header_close_workspace), HeaderIcon.CLOSE, destructive = true) {
                 activity.finishAndRemoveTask()
             })

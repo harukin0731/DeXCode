@@ -11,6 +11,7 @@ import com.example.dexcode.data.ConnectionStore
 import com.example.dexcode.data.Kind
 import com.example.dexcode.ssh.SshSessionManager
 import com.example.dexcode.ui.AppSurface
+import com.example.dexcode.ui.ConnectionChrome
 import com.example.dexcode.ui.ProjectFilesDialog
 import com.example.dexcode.util.dp
 import java.util.concurrent.Executors
@@ -38,16 +39,18 @@ class ProjectFilesActivity : AppCompatActivity() {
     private fun connect(connection: Connection) {
         manager?.close()
         val colors = AppSurface(this, getSharedPreferences("desktop_header", 0).getBoolean("dark", true))
+        val chrome = ConnectionChrome(this, connection, colors)
+        chrome.setTaskDescription(title.toString())
         val status = colors.label(getString(R.string.files_working))
-        val retry = colors.button(getString(R.string.files_refresh)) { connect(connection) }.apply { isEnabled = false }
-        setContentView(LinearLayout(this).apply {
+        val retry = colors.retryButton(getString(R.string.retry)) { connect(connection) }.apply { visibility = android.view.View.GONE }
+        val loading = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colors.background)
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-            addView(colors.label(title.toString(), 20f))
+            addView(colors.label(title.toString(), 20f).apply { setTextColor(chrome.ink); minHeight = dp(56); gravity = android.view.Gravity.CENTER_VERTICAL })
             addView(status)
-            addView(retry)
-        })
+            addView(retry, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
+        }
+        setContentView(loading)
+        chrome.install(loading, dp(20), headerDp = 56)
         val prompts = SshPrompts(this, connection.id)
         val session = SshSessionManager(applicationContext, connection, object : SshSessionManager.Interaction {
             override fun status(message: String) { runOnUiThread { status.text = message } }
@@ -63,11 +66,11 @@ class ProjectFilesActivity : AppCompatActivity() {
                     val path = intent.getStringExtra(EXTRA_PROJECT_PATH)
                         ?: connection.workspacePath.trim().removePrefix("~/").takeUnless { it.isBlank() || it == "~" }
                         ?: "."
-                    files = ProjectFilesDialog(this, session, executor, path) { folderPicker.launch(null) }
+                    files = ProjectFilesDialog(this, session, executor, path, { folderPicker.launch(null) }, chrome)
                         .also { it.show() }
                 }.onFailure {
                     status.text = getString(R.string.files_failed, it.message.orEmpty())
-                    retry.isEnabled = true
+                    retry.visibility = android.view.View.VISIBLE
                 }
             }
         }

@@ -54,7 +54,7 @@ class SshCodeActivity : AppCompatActivity() {
     private lateinit var webContainer: FrameLayout
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
-    private lateinit var retry: Button
+    private lateinit var retry: TextView
     private val executor = Executors.newSingleThreadExecutor()
     private val popupHolders = mutableMapOf<WebView, View>()
     private val popupExternalOrigins = mutableSetOf<WebView>()
@@ -125,13 +125,10 @@ class SshCodeActivity : AppCompatActivity() {
         }
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
 
-        retry = Button(this).apply {
-            text = getString(R.string.retry)
-            isAllCaps = false
+        retry = com.example.dexcode.ui.AppSurface(this, false).retryButton(getString(R.string.retry)) { startSshConnection() }.apply {
             visibility = View.GONE
-            setOnClickListener { startSshConnection() }
         }
-        root.addView(retry, LinearLayout.LayoutParams(-1, dp(48)).apply {
+        root.addView(retry, LinearLayout.LayoutParams(-2, -2).apply {
             leftMargin = dp(18)
             rightMargin = dp(18)
             bottomMargin = dp(8)

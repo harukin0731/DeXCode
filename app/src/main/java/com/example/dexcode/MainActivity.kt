@@ -82,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         override fun edit(connection: Connection) = showEditor(connection)
         override fun create(kind: Kind) = showEditor(null, kind)
         override fun files(connection: Connection) = ProjectFilesActivity.open(this@MainActivity, connection.id)
+        override fun terminal(connection: Connection) = TerminalActivity.open(this@MainActivity, connection.id)
         override fun export() = confirmExport()
         override fun pickLauncherImage(onVersion: (Long) -> Unit) =
             pickConnectionImage(LauncherDecor.IMAGE_OWNER, ConnectionImages.Slot.BACKDROP, onVersion)

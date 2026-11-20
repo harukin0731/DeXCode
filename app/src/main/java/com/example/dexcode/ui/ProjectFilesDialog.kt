@@ -35,6 +35,7 @@ class ProjectFilesDialog(
     private val executor: Executor,
     initialPath: String,
     private val chooseFolder: () -> Unit,
+    private val chrome: ConnectionChrome? = null,
 ) {
     private data class Entry(val name: String, val directory: Boolean, val uri: Uri? = null)
 
@@ -45,7 +46,7 @@ class ProjectFilesDialog(
     private var remotePath = initialPath
     private var tree: Uri? = null
     private val localPath = ArrayList<Entry>()
-    private val colors = AppSurface(activity, activity.getSharedPreferences("desktop_header", 0).getBoolean("dark", true))
+    private val colors = chrome?.surface ?: AppSurface(activity, activity.getSharedPreferences("desktop_header", 0).getBoolean("dark", true))
     private val status = colors.label("", 12f, secondary = true).apply {
         setPadding(activity.dp(12), activity.dp(6), activity.dp(12), activity.dp(6))
         visibility = View.GONE
@@ -55,19 +56,20 @@ class ProjectFilesDialog(
         visibility = View.INVISIBLE
         indeterminateTintList = android.content.res.ColorStateList.valueOf(colors.accent)
     }
-    private val refresh = iconButton(HeaderIcon.RELOAD, R.string.files_refresh) { reload() }
+    private val refresh = iconButton(HeaderIcon.RELOAD, R.string.files_refresh, chrome?.accent) { reload() }
     private val folder = iconButton(HeaderIcon.FOLDER, R.string.files_choose) { chooseFolder() }
-    private val close = iconButton(HeaderIcon.CLOSE, android.R.string.cancel) { dismiss() }
+    private val close = iconButton(HeaderIcon.CLOSE, android.R.string.cancel, chrome?.accent) { dismiss() }
     private var busy = false
     private var remoteLoaded = false
     private var attached = false
     private var showPhone = false
     private var refreshPaneLayout: () -> Unit = {}
 
-    private fun iconButton(glyph: HeaderIcon, label: Int, action: () -> Unit) = ImageView(activity).apply {
-        setImageDrawable(HeaderIconDrawable(glyph, colors.accent, activity.dp(21)))
+    private fun iconButton(glyph: HeaderIcon, label: Int, onBand: Int? = null, action: () -> Unit) = ImageView(activity).apply {
+        setImageDrawable(HeaderIconDrawable(glyph, onBand ?: colors.accent, activity.dp(21)))
         scaleType = ImageView.ScaleType.CENTER
-        background = colors.ripple(colors.background)
+        background = if (onBand != null) android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x337faaff), null,
+            colors.shape(Color.WHITE, 24, false)) else colors.ripple(colors.background)
         contentDescription = activity.getString(label)
         tooltipText = contentDescription
         isFocusable = true
@@ -214,15 +216,33 @@ class ProjectFilesDialog(
         }
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = colors.shape(colors.background, 20, false)
-            clipToOutline = true
+            if (chrome == null) {
+                background = colors.shape(colors.background, 20, false)
+                clipToOutline = true
+            }
             setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(12))
             addView(LinearLayout(activity).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(colors.label(activity.getString(R.string.project_files), 20f).apply {
-                    setTypeface(null, Typeface.BOLD)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
+                minimumHeight = activity.dp(56)
+                chrome?.let {
+                    addView(ImageView(activity).apply { setImageDrawable(it.icon(36)) },
+                        LinearLayout.LayoutParams(activity.dp(36), activity.dp(36)).apply { marginStart = activity.dp(4); marginEnd = activity.dp(12) })
+                }
+                addView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(colors.label(activity.getString(R.string.project_files), 20f).apply {
+                        setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        chrome?.let { setTextColor(it.ink) }
+                    })
+                    chrome?.let {
+                        addView(colors.label(it.connection.name + " · " + it.connection.sshUsername + "@" + it.connection.sshHost, 12f, secondary = true).apply {
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            setTextColor(it.muted)
+                        })
+                    }
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(refresh)
                 addView(close)
@@ -252,6 +272,7 @@ class ProjectFilesDialog(
         }
         refreshPaneLayout = ::updateLayout
         activity.setContentView(content)
+        chrome?.install(content, activity.dp(12), headerDp = 56)
         attached = true
         activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (!busy) activity.finish() }

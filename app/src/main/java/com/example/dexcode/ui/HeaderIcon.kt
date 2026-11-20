@@ -66,7 +66,8 @@ class HeaderIconDrawable(private val icon: HeaderIcon, private val color: Int, p
                 line(14f, 3f, 14f, 8f); line(14f, 8f, 19f, 8f)
             }
             HeaderIcon.PORT -> { canvas.drawRoundRect(RectF(3f,4f,21f,10f),2f,2f,paint); canvas.drawRoundRect(RectF(3f,14f,21f,20f),2f,2f,paint); line(7f,7f,7.1f,7f); line(7f,17f,7.1f,17f) }
-            HeaderIcon.RELOAD -> { canvas.drawArc(RectF(4f,4f,20f,20f),-45f,285f,false,paint); path(20f,4f,20f,10f,14f,10f) }
+            // Clockwise arc from 3 o'clock round to the top right, then into the arrowhead at the gap.
+            HeaderIcon.RELOAD -> { canvas.drawArc(RectF(3f,3f,21f,21f),0f,315f,false,paint); line(18.36f,5.64f,21f,8f); path(21f,3f,21f,8f,16f,8f) }
             HeaderIcon.SETTINGS -> { canvas.drawCircle(12f,12f,4f,paint); for(i in 0..7){val a=i*Math.PI/4;line((12+7*kotlin.math.cos(a)).toFloat(),(12+7*kotlin.math.sin(a)).toFloat(),(12+10*kotlin.math.cos(a)).toFloat(),(12+10*kotlin.math.sin(a)).toFloat())} }
             HeaderIcon.CLOSE -> {line(6f,6f,18f,18f);line(6f,18f,18f,6f)}
             HeaderIcon.COPY -> {canvas.drawRoundRect(RectF(8f,8f,21f,21f),2f,2f,paint);path(15f,4f,4f,4f,4f,15f)}

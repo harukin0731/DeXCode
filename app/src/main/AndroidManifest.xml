@@ -59,6 +59,15 @@
             android:resizeableActivity="true" />
 
         <activity
+            android:name=".TerminalActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|density|fontScale|layoutDirection|touchscreen|uiMode"
+            android:documentLaunchMode="always"
+            android:exported="false"
+            android:label="@string/terminal_label"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".PortActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|density|fontScale|layoutDirection|touchscreen|uiMode"
             android:documentLaunchMode="always"
