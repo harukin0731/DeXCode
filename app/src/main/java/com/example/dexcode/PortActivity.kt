@@ -42,6 +42,7 @@ class PortActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        displayWatch = com.example.dexcode.util.DisplayWatch(this)
         downloads
 
         val url = intent.getStringExtra(EXTRA_URL)
@@ -308,6 +309,13 @@ class PortActivity : AppCompatActivity() {
     override fun onPause() {
         android.webkit.CookieManager.getInstance().flush()
         super.onPause()
+    }
+
+    private lateinit var displayWatch: com.example.dexcode.util.DisplayWatch
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::displayWatch.isInitialized && displayWatch.changed(newConfig)) recreate()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

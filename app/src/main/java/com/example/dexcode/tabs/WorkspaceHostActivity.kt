@@ -27,6 +27,9 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Every tab draws its header band behind the status bar; set it for the window up front so a
+        // rebuilt window (after a display change) is edge-to-edge before its restored tabs lay out.
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(FrameLayout(this).apply {
             id = R.id.tab_container
             // A tab dropped on a window's content is taken (and ignored), so only a drop outside every
@@ -37,6 +40,7 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
             }
         })
         TabHosts.register(this)
+        displayWatch = com.example.dexcode.util.DisplayWatch(this)
         SessionHistory.windowOpened(this, restored = savedInstanceState != null)
         if (savedInstanceState != null) {
             order += savedInstanceState.getStringArrayList(STATE_ORDER).orEmpty()
@@ -196,6 +200,14 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private lateinit var displayWatch: com.example.dexcode.util.DisplayWatch
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Unplugging DeX moves the window to the phone screen: rebuild it there (tabs are restored).
+        if (::displayWatch.isInitialized && displayWatch.changed(newConfig)) recreate()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
