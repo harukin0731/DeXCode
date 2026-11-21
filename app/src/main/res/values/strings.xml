@@ -304,7 +304,7 @@
     <string name="launcher_bring_front">Bring to front</string>
     <string name="launcher_details">Details</string>
     <string name="launcher_forward_chip">Forward :%1$d</string>
-    <string name="launcher_long_press_hint">Long-press a connection to edit its icon and name.</string>
+    <string name="launcher_long_press_hint">Tap a connection for details; long-press to edit its icon and name.</string>
     <string name="launcher_connected">Connected</string>
     <string name="launcher_never_used">Not used yet</string>
     <string name="launcher_open_windows">Open windows</string>

@@ -304,7 +304,7 @@
     <string name="launcher_bring_front">前面へ</string>
     <string name="launcher_details">詳細</string>
     <string name="launcher_forward_chip">フォワード :%1$d</string>
-    <string name="launcher_long_press_hint">長押しでアイコンや名前を変更できます</string>
+    <string name="launcher_long_press_hint">タップで詳細、長押しでアイコンや名前を変更できます</string>
     <string name="launcher_connected">接続中</string>
     <string name="launcher_never_used">未使用</string>
     <string name="launcher_open_windows">開いているウィンドウ</string>

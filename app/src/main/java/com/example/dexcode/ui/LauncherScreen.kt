@@ -602,7 +602,7 @@ class LauncherScreen(
             recentSessions(sessions, data.connections)
             sectionTitle(R.string.launcher_saved)
             if (sorted.isEmpty()) listColumn.addView(text(activity.getString(R.string.home_no_matches), 14f, surface.muted).apply { setPadding(dp(4), dp(8), 0, 0) })
-            else listColumn.addView(savedCard(sorted, byConnection))
+            else listColumn.addView(savedCard(sorted, data))
             listColumn.addView(text(activity.getString(R.string.launcher_long_press_hint), 12f, surface.muted).apply { setPadding(dp(4), dp(8), 0, 0) })
         }
     }
@@ -720,7 +720,8 @@ class LauncherScreen(
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) }
     }
 
-    private fun savedCard(connections: List<Connection>, byConnection: Map<String?, List<RuntimeWindow>>) = LinearLayout(activity).apply {
+    /** The phone's saved list: a tap opens the details sheet (as a card click does on wide windows). */
+    private fun savedCard(connections: List<Connection>, data: Snapshot) = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         background = shape(surface.card, 18, surface.line)
         clipToOutline = true
@@ -731,7 +732,7 @@ class LauncherScreen(
                 background = ripple(Color.TRANSPARENT, 0)
                 isFocusable = true
                 contentDescription = "${connection.name} · ${kindLabel(connection)}"
-                setOnClickListener { actions.open(connection) }
+                setOnClickListener { showDetailDialog(connection, data) }
                 setOnLongClickListener { actions.edit(connection); true }
                 addView(ImageView(activity).apply { setImageDrawable(icon(connection, 44)) }, LinearLayout.LayoutParams(dp(44), dp(44)))
                 addView(LinearLayout(activity).apply {
@@ -747,9 +748,6 @@ class LauncherScreen(
                 }, LinearLayout.LayoutParams(dp(44), dp(44)))
                 if (connection.kind == Kind.SSH) addView(iconButton(HeaderIcon.FOLDER, activity.getString(R.string.home_open_files), surface.muted) {
                     actions.files(connection)
-                }, LinearLayout.LayoutParams(dp(44), dp(44)))
-                addView(iconButton(HeaderIcon.EDIT, activity.getString(R.string.edit) + " " + connection.name, surface.muted) {
-                    actions.edit(connection)
                 }, LinearLayout.LayoutParams(dp(44), dp(44)))
             })
         }
@@ -814,27 +812,28 @@ class LauncherScreen(
         val actionsRow = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
         pane.addView(android.widget.HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false; isFillViewport = false
-            // Runs to the pane's right edge so buttons slide out under it, not under its padding.
-            setPadding(0, dp(16), pane.paddingRight, dp(4)); clipToPadding = false
+            // Runs to the pane's edges so buttons slide out under them, not under its padding.
+            setPadding(pane.paddingLeft, dp(16), pane.paddingRight, dp(4)); clipToPadding = false
             addView(actionsRow)
-        }, LinearLayout.LayoutParams(-1, -2).apply { marginEnd = -pane.paddingRight })
+        }, LinearLayout.LayoutParams(-1, -2).apply { marginStart = -pane.paddingLeft; marginEnd = -pane.paddingRight })
+        // The main action comes first so it is in view before any sideways scrolling.
         actionsRow.apply {
-            addView(iconButton(HeaderIcon.EDIT, activity.getString(R.string.edit), surface.muted) { done(); actions.edit(connection) }.apply {
-                background = ripple(surface.card, 22, surface.line)
-            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(8) })
-            if (connection.kind == Kind.SSH) addView(pillButton(activity.getString(R.string.home_open_files), primary = false) {
-                done(); actions.files(connection)
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-            if (connection.kind == Kind.SSH) addView(pillButton(activity.getString(R.string.launcher_terminal), primary = false) {
-                done(); actions.terminal(connection)
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-            addView(pillButton(activity.getString(R.string.new_window), primary = false) { done(); actions.open(connection) },
-                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
             addView(pillButton(activity.getString(if (windows.isEmpty()) {
                 if (connection.kind == Kind.SSH) R.string.home_open_editor else R.string.home_open_web
             } else R.string.launcher_bring_front), primary = true) {
                 done(); if (windows.isEmpty()) actions.open(connection) else focus(windows.first())
-            })
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            if (connection.kind == Kind.SSH) addView(pillButton(activity.getString(R.string.launcher_terminal), primary = false) {
+                done(); actions.terminal(connection)
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            if (connection.kind == Kind.SSH) addView(pillButton(activity.getString(R.string.home_open_files), primary = false) {
+                done(); actions.files(connection)
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            addView(pillButton(activity.getString(R.string.new_window), primary = false) { done(); actions.open(connection) },
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            addView(iconButton(HeaderIcon.EDIT, activity.getString(R.string.edit), surface.muted) { done(); actions.edit(connection) }.apply {
+                background = ripple(surface.card, 22, surface.line)
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         val cards = listOf(windowsCard(windows), infoCard(connection), forwardsCard(forwards))
         if (columns > 1) {
