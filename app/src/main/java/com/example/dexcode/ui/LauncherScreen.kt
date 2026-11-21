@@ -338,7 +338,8 @@ class LauncherScreen(
         body.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
         body.addView(View(activity).apply { setBackgroundColor(surface.line) }.also { detailViews += it }, LinearLayout.LayoutParams(dp(1), -1))
         // The details pane takes about two fifths of the window; wide enough, its cards sit in two columns.
-        val paneDp = (activity.resources.configuration.screenWidthDp * 0.42f).toInt().coerceIn(300, 640)
+        // A narrower window keeps the pane and turns the card grid into the phone-style list instead.
+        val paneDp = (activity.resources.configuration.screenWidthDp * 0.42f).toInt().coerceIn(340, 640)
         detailColumns = if (paneDp >= 560) 2 else 1
         val detail = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         detailPane = detail
@@ -357,11 +358,13 @@ class LauncherScreen(
         }
     }
 
+    /** Card columns for the left side; 0 means it is too narrow for two cards and shows a list. */
     private var gridColumns = 1
-    private fun columnsFor(width: Int) = ((width - dp(48)) / dp(280)).coerceIn(1, 4)
+    private fun columnsFor(width: Int) = ((width - dp(36)) / dp(280)).let { if (it < 2) 0 else minOf(it, 4) }
 
     /** Lays [items] out in rows of [gridColumns] equal cells. */
     private fun grid(items: List<View>) {
+        val gridColumns = gridColumns.coerceAtLeast(1)
         items.chunked(gridColumns).forEach { row ->
             listColumn.addView(LinearLayout(activity).apply {
                 row.forEachIndexed { index, view -> addView(view, LinearLayout.LayoutParams(0, -2, 1f).apply { if (index > 0) marginStart = dp(12) }) }
@@ -424,6 +427,30 @@ class LauncherScreen(
             setOnClickListener { if (selectedId != connection.id) { selectedId = connection.id; refresh() } }
             setOnLongClickListener { actions.edit(connection); true }
         }
+    }
+
+    /** The narrow left side's row: icon, name, state and target; a click selects it like a card. */
+    private fun listRow(connection: Connection, state: HeaderStatus.State?) = LinearLayout(activity).apply {
+        val selected = connection.id == selectedId
+        gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(72); setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = RippleDrawable(ColorStateList.valueOf(0x337faaff), GradientDrawable().apply {
+            setColor(surface.card); cornerRadius = dp(14).toFloat()
+            setStroke(dp(if (selected) 2 else 1), if (selected) surface.accent else surface.line)
+        }, null)
+        isFocusable = true; isSelected = selected
+        contentDescription = "${connection.name} · ${kindLabel(connection)}"; tooltipText = target(connection)
+        setOnClickListener { if (selectedId != connection.id) { selectedId = connection.id; refresh() } }
+        setOnLongClickListener { actions.edit(connection); true }
+        addView(ImageView(activity).apply { setImageDrawable(icon(connection, 42)) }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+            addView(LinearLayout(activity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(text(connection.name, 15f, surface.ink, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+                state?.let { addView(badge(it), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) }) }
+            })
+            addView(mono(target(connection)))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     private fun cardChip(chipIcon: HeaderIcon, label: String, name: String, run: () -> Unit) = TextView(activity).apply {
@@ -546,7 +573,8 @@ class LauncherScreen(
         val sorted = data.connections.filter(::matches).sortedWith(
             compareByDescending<Connection> { it.lastUsedAt }.thenBy { it.name.lowercase(Locale.getDefault()) })
         if (wide) {
-            gridColumns = columnsFor(listColumn.width.takeIf { it > 0 } ?: minOf(dp(1280), activity.resources.displayMetrics.widthPixels))
+            gridColumns = columnsFor(listColumn.width.takeIf { it > 0 }
+                ?: (activity.resources.displayMetrics.widthPixels - dp((activity.resources.configuration.screenWidthDp * 0.42f).toInt().coerceIn(340, 640))))
             if (sessions.isNotEmpty() && filter.isBlank()) {
                 sectionTitle(R.string.launcher_recent_sessions)
                 val byId = data.connections.associateBy { it.id }
@@ -555,7 +583,8 @@ class LauncherScreen(
             sectionTitle(R.string.launcher_recent)
             if (sorted.isEmpty()) listColumn.addView(text(activity.getString(R.string.home_no_matches), 14f, surface.muted).apply { setPadding(dp(4), dp(12), 0, 0) })
             if (selectedId == null || sorted.none { it.id == selectedId }) selectedId = sorted.firstOrNull()?.id
-            grid(sorted.map { gridCard(it, byConnection[it.id].orEmpty()) })
+            if (gridColumns > 0) grid(sorted.map { gridCard(it, byConnection[it.id].orEmpty()) })
+            else sorted.forEach { listColumn.addView(listRow(it, state(byConnection[it.id].orEmpty())), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }) }
             otherWindows(byConnection[null].orEmpty())
             renderDetail(sorted.firstOrNull { it.id == selectedId }, data)
         } else {
@@ -780,9 +809,16 @@ class LauncherScreen(
                 addView(mono(target(connection)).apply { textSize = 13f })
             }, LinearLayout.LayoutParams(0, -2, 1f))
         })
-        // The actions wrap onto more lines in a narrow dialog or a phone sheet.
-        pane.addView(FlowRow(activity, dp(8)).apply {
-            setPadding(0, dp(16), 0, dp(4))
+        // The actions stay on one line and scroll sideways when the pane or sheet is too narrow.
+        pane.clipToPadding = false
+        val actionsRow = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        pane.addView(android.widget.HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false; isFillViewport = false
+            // Runs to the pane's right edge so buttons slide out under it, not under its padding.
+            setPadding(0, dp(16), pane.paddingRight, dp(4)); clipToPadding = false
+            addView(actionsRow)
+        }, LinearLayout.LayoutParams(-1, -2).apply { marginEnd = -pane.paddingRight })
+        actionsRow.apply {
             addView(iconButton(HeaderIcon.EDIT, activity.getString(R.string.edit), surface.muted) { done(); actions.edit(connection) }.apply {
                 background = ripple(surface.card, 22, surface.line)
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(8) })
@@ -799,7 +835,7 @@ class LauncherScreen(
             } else R.string.launcher_bring_front), primary = true) {
                 done(); if (windows.isEmpty()) actions.open(connection) else focus(windows.first())
             })
-        })
+        }
         val cards = listOf(windowsCard(windows), infoCard(connection), forwardsCard(forwards))
         if (columns > 1) {
             pane.addView(LinearLayout(activity).apply {
