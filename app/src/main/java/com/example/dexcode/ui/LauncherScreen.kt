@@ -46,7 +46,7 @@ import com.example.dexcode.util.dp
 import java.util.Locale
 
 /**
- * The connections launcher. Wide windows (DeX, tablets) show the list and the selected connection's
+ * The connections launcher. Wide windows (DeX, tablets) show a card grid and the selected card's
  * details side by side; phones show a decorated hero, running workspaces and the saved list.
  */
 class LauncherScreen(
@@ -72,6 +72,10 @@ class LauncherScreen(
     private var decorImage: Bitmap? = null
     private val iconImages = mutableMapOf<String, Bitmap?>()
     private lateinit var listColumn: LinearLayout
+    private var detailPane: LinearLayout? = null
+    /** The divider and the details pane, hidden while there is nothing to show (no connections yet). */
+    private val detailViews = mutableListOf<View>()
+    private var detailColumns = 1
     private val summaries = mutableListOf<TextView>()
     private var lastSnapshot: Any? = null
     var searchField: EditText? = null
@@ -93,6 +97,8 @@ class LauncherScreen(
             ConnectionImages.load(activity.applicationContext, LauncherDecor.IMAGE_OWNER, ConnectionImages.Slot.BACKDROP, decor.imageVersion) else null
         summaries.clear()
         lastSnapshot = null
+        detailPane = null
+        detailViews.clear()
         val root = FrameLayout(activity).apply { setBackgroundColor(surface.background) }
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
         if (wide) buildWide(root) else buildPhone(root)
@@ -308,7 +314,7 @@ class LauncherScreen(
             }, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         column.addView(top, LinearLayout.LayoutParams(-1, dp(72)))
-        // A centered page of cards, like the new tab's speed dial; details open as a dialog.
+        // Cards on the left, like the new tab's speed dial; the selected card's details on the right.
         listColumn = object : LinearLayout(activity) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val max = dp(1280)
@@ -321,21 +327,32 @@ class LauncherScreen(
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(12), dp(24), dp(32))
+            setPadding(dp(20), dp(12), dp(16), dp(32))
         }
         val scroll = ScrollView(activity).apply {
             isFillViewport = true
             addView(FrameLayout(activity).apply { addView(listColumn, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL)) })
         }
         scrollView = scroll
-        column.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val body = LinearLayout(activity)
+        body.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
+        body.addView(View(activity).apply { setBackgroundColor(surface.line) }.also { detailViews += it }, LinearLayout.LayoutParams(dp(1), -1))
+        // The details pane takes about two fifths of the window; wide enough, its cards sit in two columns.
+        val paneDp = (activity.resources.configuration.screenWidthDp * 0.42f).toInt().coerceIn(300, 640)
+        detailColumns = if (paneDp >= 560) 2 else 1
+        val detail = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        detailPane = detail
+        val detailScroll = ScrollView(activity).apply { isFillViewport = true; addView(detail) }.also { detailViews += it }
+        body.addView(detailScroll, LinearLayout.LayoutParams(dp(paneDp), -1))
+        column.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(-1, -1))
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val bottom = maxOf(bars.bottom, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
             top.setPadding(dp(20) + bars.left, bars.top, dp(16) + bars.right, 0)
             top.layoutParams = top.layoutParams.apply { height = dp(72) + bars.top }
-            scroll.setPadding(bars.left, 0, bars.right, maxOf(bars.bottom, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom))
-            scroll.clipToPadding = false
+            body.setPadding(bars.left, 0, bars.right, 0)
+            listOf(scroll, detailScroll).forEach { it.setPadding(0, 0, 0, bottom); it.clipToPadding = false }
             insets
         }
     }
@@ -355,9 +372,10 @@ class LauncherScreen(
 
     /**
      * A connection card for the wide grid: header picture (or color) band, icon, name, target, state,
-     * and what it opens. The card opens the editor (or shows its window); ⓘ shows the details.
+     * and what it opens. A click selects the card and shows its details in the right pane; the chips
+     * open things directly.
      */
-    private fun gridCard(connection: Connection, windows: List<RuntimeWindow>, data: Snapshot): View {
+    private fun gridCard(connection: Connection, windows: List<RuntimeWindow>): View {
         val bandHeight = dp(72)
         val state = state(windows)
         val band = View(activity).apply {
@@ -392,17 +410,18 @@ class LauncherScreen(
                 }
             })
         }
+        val selected = connection.id == selectedId
         return FrameLayout(activity).apply {
-            background = RippleDrawable(ColorStateList.valueOf(0x337faaff), shape(surface.card, 16, surface.line), null)
+            background = RippleDrawable(ColorStateList.valueOf(0x337faaff), GradientDrawable().apply {
+                setColor(surface.card); cornerRadius = dp(16).toFloat()
+                setStroke(dp(if (selected) 2 else 1), if (selected) surface.accent else surface.line)
+            }, null)
             clipToOutline = true
-            isFocusable = true
+            isFocusable = true; isSelected = selected
             contentDescription = "${connection.name} · ${kindLabel(connection)}"; tooltipText = target(connection)
             addView(band, FrameLayout.LayoutParams(-1, bandHeight))
             addView(body, FrameLayout.LayoutParams(-1, -2))
-            addView(iconButton(HeaderIcon.INFO, activity.getString(R.string.launcher_details) + " · " + connection.name, Color.WHITE) {
-                showDetailDialog(connection, data)
-            }.apply { background = ripple(Color.argb(70, 0, 0, 0), 18) }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(8), 0) })
-            setOnClickListener { if (windows.isEmpty()) actions.open(connection) else focus(windows.first()) }
+            setOnClickListener { if (selectedId != connection.id) { selectedId = connection.id; refresh() } }
             setOnLongClickListener { actions.edit(connection); true }
         }
     }
@@ -518,6 +537,7 @@ class LauncherScreen(
         if (signature == lastSnapshot) return
         lastSnapshot = signature
         listColumn.removeAllViews()
+        detailViews.forEach { it.visibility = if (data.connections.isEmpty()) View.GONE else View.VISIBLE }
         if (data.connections.isEmpty()) {
             listColumn.addView(emptyState())
             return
@@ -534,8 +554,10 @@ class LauncherScreen(
             }
             sectionTitle(R.string.launcher_recent)
             if (sorted.isEmpty()) listColumn.addView(text(activity.getString(R.string.home_no_matches), 14f, surface.muted).apply { setPadding(dp(4), dp(12), 0, 0) })
-            grid(sorted.map { gridCard(it, byConnection[it.id].orEmpty(), data) })
+            if (selectedId == null || sorted.none { it.id == selectedId }) selectedId = sorted.firstOrNull()?.id
+            grid(sorted.map { gridCard(it, byConnection[it.id].orEmpty()) })
             otherWindows(byConnection[null].orEmpty())
+            renderDetail(sorted.firstOrNull { it.id == selectedId }, data)
         } else {
             val running = data.connections.filter { byConnection[it.id].orEmpty().isNotEmpty() }
             if (running.isNotEmpty() || byConnection[null].orEmpty().isNotEmpty()) {
@@ -704,7 +726,20 @@ class LauncherScreen(
         }
     }
 
-    // ---------- details (a dialog; an action sheet on phones) ----------
+    // ---------- details (the right pane on wide windows; an action sheet on phones) ----------
+
+    private fun renderDetail(connection: Connection?, data: Snapshot) {
+        val pane = detailPane ?: return
+        pane.removeAllViews()
+        val backdrop = connection?.let { detailBackdrop(it, 320) }
+        pane.background = backdrop
+        pane.setPadding(dp(24), dp(if (backdrop?.hasImage == true) 120 else 24), dp(24), dp(32))
+        if (connection == null) {
+            pane.addView(text(activity.getString(R.string.home_no_matches), 14f, surface.muted).apply { setPadding(0, dp(24), 0, 0) })
+            return
+        }
+        detailInto(pane, connection, data, columns = detailColumns) {}
+    }
 
     private fun showDetailDialog(connection: Connection, data: Snapshot) {
         val backdrop = detailBackdrop(connection, 240)
