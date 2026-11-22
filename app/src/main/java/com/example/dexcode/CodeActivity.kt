@@ -203,6 +203,11 @@ class CodeTab : com.example.dexcode.tabs.WorkspaceTab() {
             androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
                 view, script, setOf("https://vscode.dev", "https://insiders.vscode.dev"),
             )
+            // Extension panels (webviews) nest a second frame that needs the same policy.
+            val webviewScript = act.assets.open("tunnel-webview-frame-coep.js").bufferedReader().use { it.readText() }
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                view, webviewScript, setOf("https://*.vscode-cdn.net"),
+            )
         }
         if (!isPopup && !usesBareTunnel() && UrlUtils.isVsCodeTunnelUrl(connection.url) &&
             androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)
