@@ -418,6 +418,8 @@
         <item quantity="other">%d forwards</item>
     </plurals>
     <string name="windows_panel_window">Window %1$d</string>
+    <string name="window_move_here">Move here</string>
+    <string name="window_move_here_hint">Reopens this window on this screen with the same tabs. Pages reload and terminals reconnect.</string>
     <string name="windows_panel_this">This window</string>
     <string name="windows_panel_new">Create new window</string>
     <string name="windows_panel_new_hint">Drop a session here to split it into its own window</string>

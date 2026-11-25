@@ -415,6 +415,8 @@
         <item quantity="other">%d 件の転送</item>
     </plurals>
     <string name="windows_panel_window">ウィンドウ %1$d</string>
+    <string name="window_move_here">こっちに移動</string>
+    <string name="window_move_here_hint">同じタブをこの画面で開き直します。ページは再読み込み、ターミナルは再接続されます。</string>
     <string name="windows_panel_this">このウィンドウ</string>
     <string name="windows_panel_new">新しいウィンドウを作成</string>
     <string name="windows_panel_new_hint">セッションをここにドロップすると別ウィンドウに分離します</string>

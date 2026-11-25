@@ -1,13 +1,17 @@
 package com.example.dexcode.tabs
 
+import android.app.Activity
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import com.example.dexcode.R
+import com.example.dexcode.util.displayIdOrNull
 import java.lang.ref.WeakReference
 
 /**
@@ -55,6 +59,8 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
             restoreTabs()
             // A tab dragged out of another window: that window drops its copy once this one exists.
             intent.getStringExtra(EXTRA_DETACHED_FROM)?.let { TabHosts.closeTab(it) }
+            // A whole window brought over from another display: the original closes now.
+            intent.getIntExtra(EXTRA_MOVED_FROM_TASK, -1).takeIf { it != -1 && it != taskId }?.let { TabHosts.closeWindow(it) }
         }
     }
 
@@ -161,6 +167,12 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
         if (order.size == 1) { SessionHistory.windowEmptied(this, taskId); finishAndRemoveTask() }
     }
 
+    /** Closes the window with all its tabs, leaving the session (they live on in another window). */
+    fun closeMoved() {
+        SessionHistory.windowEmptied(this, taskId)
+        finishAndRemoveTask()
+    }
+
     fun moveTab(id: String, to: Int) {
         if (id !in order) return
         order.remove(id)
@@ -223,6 +235,7 @@ abstract class WorkspaceHostActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_DETACHED_FROM = "detached_from_tab"
+        const val EXTRA_MOVED_FROM_TASK = "moved_from_task"
         const val EXTRA_SELECT_TAB = "select_tab"
         const val EXTRA_RESTORE_TABS = "restore_tabs"
         const val EXTRA_RESTORE_SELECTED = "restore_selected"
@@ -259,6 +272,34 @@ object TabHosts {
         val spec = source.tabs.first { it.tabId == tabId }.spec
         target.receiveTab(spec, index)
         source.closeTab(tabId)
+    }
+
+    fun closeWindow(task: Int) { all().filter { it.taskId == task && !it.isFinishing }.forEach { it.closeMoved() } }
+
+    /** True when [window] is on another display than [viewer], as with a phone window seen from DeX. */
+    fun elsewhere(window: WorkspaceHostActivity, viewer: Activity): Boolean {
+        val there = window.displayIdOrNull() ?: return false
+        return there != (viewer.displayIdOrNull() ?: return false)
+    }
+
+    /**
+     * Brings [window] to [viewer]'s display. Android does not let an app move a task to another
+     * display, so a new window opens here with the same tabs (they reload) and closes the old one
+     * once it exists: if it cannot open, nothing is lost.
+     */
+    fun moveWindowHere(window: WorkspaceHostActivity, viewer: Activity) {
+        val tabs = window.tabs
+        val specs = tabs.map { it.spec }
+        val first = specs.firstOrNull() ?: return
+        val intent = first.windowIntent(viewer).apply {
+            if (specs.size > 1) putParcelableArrayListExtra(WorkspaceHostActivity.EXTRA_RESTORE_TABS, ArrayList(specs.drop(1).map { it.toBundle() }))
+            putExtra(WorkspaceHostActivity.EXTRA_RESTORE_SELECTED, tabs.indexOfFirst { it.tabId == window.selectedId }.coerceAtLeast(0))
+            putExtra(WorkspaceHostActivity.EXTRA_MOVED_FROM_TASK, window.taskId)
+        }
+        val options = viewer.displayIdOrNull()?.let { ActivityOptions.makeBasic().setLaunchDisplayId(it).toBundle() }
+        runCatching { viewer.startActivity(intent, options) }.onFailure {
+            Toast.makeText(viewer, R.string.header_window_unavailable, Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun addListener(listener: () -> Unit) { listeners += listener }

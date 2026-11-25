@@ -143,6 +143,9 @@ class WindowsPanel(
             addView(text(host.getString(R.string.windows_panel_window, number), 12f, tokens.ink).apply { setTypeface(null, Typeface.BOLD) },
                 LinearLayout.LayoutParams(0, -2, 1f))
             if (own) addView(text(host.getString(R.string.windows_panel_this), 11f, tokens.accent))
+            else if (TabHosts.elsewhere(window, host)) addView(chipButton(HeaderIcon.WINDOW, host.getString(R.string.window_move_here)) {
+                popup.dismiss(); TabHosts.moveWindowHere(window, host)
+            }.apply { tooltipText = host.getString(R.string.window_move_here_hint) })
             contentDescription = host.getString(R.string.windows_panel_window, number)
             isFocusable = true
             setOnClickListener { popup.dismiss(); if (!own) window.bringToFront() }

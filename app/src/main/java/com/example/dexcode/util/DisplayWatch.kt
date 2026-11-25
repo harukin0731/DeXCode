@@ -14,19 +14,20 @@ import android.os.Build
  * the page renders small in a corner. The only reliable fix is to recreate the activity there.
  */
 class DisplayWatch(private val activity: Activity) {
-    private var displayId = currentDisplayId()
+    private var displayId = activity.displayIdOrNull() ?: -1
     private var densityDpi = activity.resources.configuration.densityDpi
 
     /** True (once) when [config] puts the window on another display or density. */
     fun changed(config: Configuration): Boolean {
-        val nextDisplay = currentDisplayId()
+        val nextDisplay = activity.displayIdOrNull() ?: -1
         val moved = nextDisplay != displayId || config.densityDpi != densityDpi
         displayId = nextDisplay; densityDpi = config.densityDpi
         return moved
     }
-
-    @Suppress("DEPRECATION")
-    private fun currentDisplayId() = runCatching {
-        if (Build.VERSION.SDK_INT >= 30) activity.display?.displayId else activity.windowManager.defaultDisplay.displayId
-    }.getOrNull() ?: -1
 }
+
+/** The display this activity's window is on. */
+@Suppress("DEPRECATION")
+fun Activity.displayIdOrNull(): Int? = runCatching {
+    if (Build.VERSION.SDK_INT >= 30) display?.displayId else windowManager.defaultDisplay.displayId
+}.getOrNull()
