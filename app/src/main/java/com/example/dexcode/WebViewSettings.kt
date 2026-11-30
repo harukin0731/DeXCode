@@ -185,7 +185,7 @@ class NativeClipboardBridge(
         var INSTALL_SCRIPT: String = ""
             private set
         fun loadScript(context: Context) {
-            if (INSTALL_SCRIPT.isEmpty()) INSTALL_SCRIPT = listOf("clipboard.js", "terminal-touch.js").joinToString("\n") { name ->
+            if (INSTALL_SCRIPT.isEmpty()) INSTALL_SCRIPT = listOf("clipboard.js", "terminal-touch.js", "terminal-select.js").joinToString("\n") { name ->
                 context.assets.open(name).bufferedReader().use { it.readText() }
             }
         }
