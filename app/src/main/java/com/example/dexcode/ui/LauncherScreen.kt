@@ -279,7 +279,8 @@ class LauncherScreen(
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
             hero.setPadding(dp(20) + bars.left, dp(16) + bars.top, dp(12) + bars.right, dp(20))
             sticky.setPadding(dp(20) + bars.left, bars.top, dp(8) + bars.right, dp(4))
-            sticky.layoutParams = sticky.layoutParams.apply { height = bars.top + dp(56) }
+            // The slim bar is only in the window when the hero collapses; otherwise it has no layout params.
+            sticky.layoutParams?.let { sticky.layoutParams = it.apply { height = bars.top + dp(56) } }
             listColumn.setPadding(dp(16) + bars.left, dp(14), dp(16) + bars.right, dp(110) + bars.bottom)
             (fab.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp(24) + maxOf(bars.bottom, ime)
             (fab.layoutParams as FrameLayout.LayoutParams).rightMargin = dp(20) + bars.right
